@@ -1,5 +1,6 @@
 package com.wish.client.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.wish.client.config.ModConfig;
 import com.wish.client.features.HudStateContainer;
 import net.minecraft.client.Minecraft;
@@ -283,7 +284,7 @@ public class EditLagHudScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean focused) {
-        if (event == null || event.button() != 0) return super.mouseClicked(event, focused);
+        if (event == null || event.button() != InputConstants.MOUSE_BUTTON_LEFT) return super.mouseClicked(event, focused);
         double mx = event.x();
         double my = event.y();
 

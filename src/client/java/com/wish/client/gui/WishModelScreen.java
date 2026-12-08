@@ -14,7 +14,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 import java.util.*;
 import java.util.regex.Pattern;
@@ -513,7 +513,15 @@ public class WishModelScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean focused) {
-        if (event == null || event.button() != 0) return super.mouseClicked(event, focused);
+        try {
+            return handleMouseClicked(event, focused);
+        } finally {
+            syncTextInputState();
+        }
+    }
+
+    private boolean handleMouseClicked(MouseButtonEvent event, boolean focused) {
+        if (event == null || event.button() != InputConstants.MOUSE_BUTTON_LEFT) return super.mouseClicked(event, focused);
         double mx = event.x();
         double my = event.y();
 
@@ -694,6 +702,14 @@ public class WishModelScreen extends Screen {
 
     @Override
     public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+        try {
+            return handleKeyPressed(event);
+        } finally {
+            syncTextInputState();
+        }
+    }
+
+    private boolean handleKeyPressed(net.minecraft.client.input.KeyEvent event) {
         if (activeSectionTab == 1 && nameTab.keyPressed(event)) {
             return true;
         }
@@ -711,7 +727,7 @@ public class WishModelScreen extends Screen {
             }
         }
 
-        if (key == GLFW.GLFW_KEY_BACKSPACE) {
+        if (key == InputConstants.KEY_BACKSPACE) {
             if (activeSectionTab == 0 && searchFocused && !searchQuery.isEmpty()) {
                 searchQuery = searchQuery.substring(0, searchQuery.length() - 1);
                 updateFilteredOptions();
@@ -719,7 +735,7 @@ public class WishModelScreen extends Screen {
             }
         }
 
-        if (key == GLFW.GLFW_KEY_ESCAPE) {
+        if (key == InputConstants.KEY_ESCAPE) {
             if (activeSectionTab == 0 && searchFocused) {
                 searchFocused = false;
                 return true;
@@ -728,24 +744,64 @@ public class WishModelScreen extends Screen {
             return true;
         }
 
-        if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+        if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
             searchFocused = false;
             return true;
         }
 
         if (activeSectionTab == 0) {
             int step = event.hasShiftDown() ? PAGE_JUMP_STEP : 1;
-            if (key == GLFW.GLFW_KEY_PAGE_UP || (!searchFocused && key == GLFW.GLFW_KEY_LEFT)) {
-                stepPage(key == GLFW.GLFW_KEY_PAGE_UP ? -PAGE_JUMP_STEP : -step);
+            if (key == InputConstants.KEY_PAGEUP || (!searchFocused && key == InputConstants.KEY_LEFT)) {
+                stepPage(key == InputConstants.KEY_PAGEUP ? -PAGE_JUMP_STEP : -step);
                 return true;
             }
-            if (key == GLFW.GLFW_KEY_PAGE_DOWN || (!searchFocused && key == GLFW.GLFW_KEY_RIGHT)) {
-                stepPage(key == GLFW.GLFW_KEY_PAGE_DOWN ? PAGE_JUMP_STEP : step);
+            if (key == InputConstants.KEY_PAGEDOWN || (!searchFocused && key == InputConstants.KEY_RIGHT)) {
+                stepPage(key == InputConstants.KEY_PAGEDOWN ? PAGE_JUMP_STEP : step);
                 return true;
             }
         }
 
         return super.keyPressed(event);
+    }
+
+    private boolean textInputActive = false;
+
+    private boolean hasFocusedTextInput() {
+        return (activeSectionTab == 0 && searchFocused)
+                || (activeSectionTab == 1 && nameTab.isCapturingKeyboard());
+    }
+
+    private void syncTextInputState() {
+        boolean wantActive = hasFocusedTextInput();
+        if (wantActive == textInputActive || this.minecraft == null) {
+            return;
+        }
+        textInputActive = wantActive;
+        if (wantActive) {
+            this.minecraft.textInputManager().startTextInput(this);
+        } else {
+            this.minecraft.textInputManager().stopTextInput(this);
+        }
+    }
+
+    @Override
+    public boolean isInputCaptured() {
+        return hasFocusedTextInput() || super.isInputCaptured();
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        syncTextInputState();
+    }
+
+    @Override
+    public void removed() {
+        if (this.minecraft != null) {
+            this.minecraft.textInputManager().stopTextInput(this);
+        }
+        textInputActive = false;
+        super.removed();
     }
 
     @Override

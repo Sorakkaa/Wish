@@ -9,7 +9,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -68,8 +68,11 @@ public class WishConfigScreen extends Screen {
     private static boolean miningAutomatonOpen = false;
     private static boolean miningMineshaftOpen = false;
     private static boolean songSettingsOpen = false;
+    private static final int UTILITY_COMMAND_COUNT = 4;
     private boolean hexInputFocused = false;
     private boolean spoofInputFocused = false;
+    private int spoofCursor = 0;
+    private boolean textInputActive = false;
     private boolean editingColor2 = false;
     private boolean providerDropdownOpen = false;
     private boolean cosmeticDropdownOpen = false;
@@ -173,8 +176,42 @@ public class WishConfigScreen extends Screen {
 
     @Override
     public void removed() {
+        if (this.minecraft != null) {
+            this.minecraft.textInputManager().stopTextInput(this);
+        }
+        textInputActive = false;
         LyricsManager.setConfigScreenOpen(false);
         super.removed();
+    }
+
+    private boolean hasFocusedTextInput() {
+        return spoofInputFocused
+                || hexInputFocused
+                || (activeTab == 7 && wordReplacerSection.isInputFocused());
+    }
+
+    private void syncTextInputState() {
+        boolean wantActive = hasFocusedTextInput();
+        if (wantActive == textInputActive || this.minecraft == null) {
+            return;
+        }
+        textInputActive = wantActive;
+        if (wantActive) {
+            this.minecraft.textInputManager().startTextInput(this);
+        } else {
+            this.minecraft.textInputManager().stopTextInput(this);
+        }
+    }
+
+    @Override
+    public boolean isInputCaptured() {
+        return hasFocusedTextInput() || super.isInputCaptured();
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        syncTextInputState();
     }
 
     private int getAccentColor() {
@@ -663,7 +700,7 @@ public class WishConfigScreen extends Screen {
             totalContentH += hH + 4;
             if (utilityCommandsOpen) {
                 int utilBtnH = 16;
-                totalContentH += ((1 + 1) / 2) * (utilBtnH + 3) + 4;
+                totalContentH += ((UTILITY_COMMAND_COUNT + 1) / 2) * (utilBtnH + 3) + 4;
             }
 
             int maxScroll = Math.max(0, totalContentH - clipHeight);
@@ -711,20 +748,20 @@ public class WishConfigScreen extends Screen {
                     ModConfig.INSTANCE.enableSoraka
                 };
                 String[] funDescs = {
-                    "say: <player> is X% cat... nyaa :3",
-                    "say: WANTED: <player> for ninjaing Necron's Handle (Bounty: 1 coin and a stick).",
-                    "say: <you> kissed <player> <3",
-                    "say: <you> fed <player> a cookie. Eat and be quiet.",
-                    "say: <you> poked <player>! Hey, wake up!",
-                    "say: <you> gently patted <player>'s head. Good boy/girl.",
-                    "say: <you> gave <player> a big warm hug!",
-                    "say: <player> is X% sus (vote them out right now)",
-                    "say: <player> has X% rizz (W rizz)",
-                    "say: [Jerry] Jerry has taken full control.",
-                    "say: <player>'s IQ: X (can't find the W key / galaxy brain)",
-                    "say: <you>: 'Wake up, my bed exploded.'",
-                    "say: <p1> & <p2>: X% yuri!",
-                    "say: [Soraka] Yes, that was a banana. Nobody expects the banana."
+                    "§fSend: §e!meow [player]\n§7say: <player> is X% cat... nyaa :3",
+                    "§fSend: §e!wanted [player]\n§7say: WANTED: <player> for ninjaing Necron's Handle (Bounty: 1 coin and a stick).",
+                    "§fSend: §e!kiss [player]\n§7say: <you> gave <player> a little kiss <3",
+                    "§fSend: §e!feed [player]\n§7say: <you> fed <player> a cookie. Eat and be quiet.",
+                    "§fSend: §e!poke [player]\n§7say: <you> poked <player>! Hey, wake up!",
+                    "§fSend: §e!pat [player]\n§7say: <you> gently patted <player>'s head. Good boy/girl.",
+                    "§fSend: §e!hug [player]\n§7say: <you> gave <player> a big warm hug!",
+                    "§fSend: §e!sus [player]\n§7say: <player> is X% sus (vote them out right now)",
+                    "§fSend: §e!rizz [player]\n§7say: <player> has X% rizz (W rizz)",
+                    "§fSend: §e!jerry\n§7say: [Jerry] Jerry has taken full control.",
+                    "§fSend: §e!iq [player]\n§7say: <player>'s IQ: X (can't find the W key / galaxy brain)",
+                    "§fSend: §e!sleep\n§7say: <you>: 'Wake up, my bed exploded.'",
+                    "§fSend: §e!yuri [player1] [player2]\n§7say: <p1> & <p2>: X% yuri!",
+                    "§fSend: §e!soraka\n§7say: [Soraka] Yes, that was a banana. Nobody expects the banana."
                 };
 
                 int btnW = (cw - 6) / 2;
@@ -764,10 +801,13 @@ public class WishConfigScreen extends Screen {
             cy += hH + 4;
 
             if (utilityCommandsOpen) {
-                String[] utilLabels = {"!song"};
-                boolean[] utilStates = {ModConfig.INSTANCE.enableSong};
+                String[] utilLabels = {"!song", "!calcata", "!calca50", "!calm1-7"};
+                boolean[] utilStates = {ModConfig.INSTANCE.enableSong, ModConfig.INSTANCE.enableCalcata, ModConfig.INSTANCE.enableCalca50, ModConfig.INSTANCE.enableCalm};
                 String[] utilDescs = {
-                    "say: <title> - <artist>"
+                    "§fSend: §e!song\n§7say: <title> - <artist>",
+                    "§fSend: §e!calcata <level> [floor] [player]\n§7say: <player> needs <X> <Floor> runs to reach Cata <Target>",
+                    "§fSend: §e!calca50 [player]\n§7say: <player> needs <X> M7 runs to reach Class Avg 50 (Arch, Bers, Heal, Mage, Tank)",
+                    "§fSend: §e!calm<1-7> [player] [normal|master]\n§7say: <player> needs <X> M<1-7> runs to finish boss collection"
                 };
 
                 int btnW = (cw - 6) / 2;
@@ -789,11 +829,12 @@ public class WishConfigScreen extends Screen {
                     int dotY = ty + 4;
                     RenderUtils.fillRoundedRect(g, dotX, dotY, 7, 7, 3, utilStates[i] ? colAccent : COL_OFF);
 
+                    boolean iHover = false;
                     if (utilLabels[i].equals("!song")) {
                         int iSize = 12;
                         int iBtnX = dotX - 18;
                         int iBtnY = ty + (btnH - iSize) / 2;
-                        boolean iHover = (mx >= iBtnX && mx < iBtnX + iSize && my >= Math.max(ty, clipTop) && my < Math.min(ty + btnH, clipBottom));
+                        iHover = (mx >= iBtnX && mx < iBtnX + iSize && my >= Math.max(ty, clipTop) && my < Math.min(ty + btnH, clipBottom));
 
                         RenderUtils.fillRoundedRect(g, iBtnX, iBtnY, iSize, iSize, 6, iHover ? 0x33FFFFFF : 0x14FFFFFF);
                         RenderUtils.drawGradientOutline(g, iBtnX, iBtnY, iSize, iSize, 6, iHover ? colAccent : 0x55AAAAAA, iHover ? colAccentDim : 0x22666666);
@@ -814,7 +855,7 @@ public class WishConfigScreen extends Screen {
 
                     g.text(font, utilLabels[i], tx + 5, ty + 4, utilStates[i] ? COL_TEXT : COL_TEXT_DIM);
 
-                    if (hover && (!utilLabels[i].equals("!song") || mx > tx + btnW - 18 || mx < tx + btnW - 30)) {
+                    if (hover && !iHover) {
                         hoveredTooltipTitle = utilLabels[i];
                         hoveredTooltipDesc = utilDescs[i];
                     }
@@ -1076,8 +1117,8 @@ public class WishConfigScreen extends Screen {
                 RenderUtils.fillRoundedRect(g, scrollTrackX, barY, 3, barH, 1, colAccentDim);
             }
         } else if (activeTab == 8) {
-            int clipTop = py + 24;
-            int clipBottom = py + WIN_H - 10;
+            int clipTop = getCosmeticClipTop(py);
+            int clipBottom = getCosmeticClipBottom(py, WIN_H);
             cosmeticSection.render(g, font, cx, clipTop, cw, clipBottom, mx, my, colAccent, colAccentDim, colHover);
         } else if (activeTab == 2) {
             int hH = 22;
@@ -1792,7 +1833,7 @@ public class WishConfigScreen extends Screen {
 
     private void renderTooltipCard(GuiGraphicsExtractor g, net.minecraft.client.gui.Font font, int mx, int my, String title, String desc) {
         int ttW = Math.max(160, font.width(title) + 16);
-        var lines = font.split(Component.literal(desc), 180);
+        var lines = font.split(Component.literal(desc), 220);
         int maxLineW = 0;
         for (var line : lines) {
             maxLineW = Math.max(maxLineW, font.width(line));
@@ -1867,10 +1908,15 @@ public class WishConfigScreen extends Screen {
         RenderUtils.fillRoundedRect(g, x, y, w, h, 4, bgColor);
         RenderUtils.drawGradientOutline(g, x, y, w, h, 4, borderColor, 0x22222222);
 
-        String cursor = (focused && (System.currentTimeMillis() / 400 % 2 == 0)) ? "_" : "";
-        String text = label + ": " + val + cursor;
+        String prefix = label + ": ";
+        String text = prefix + val;
         int textCol = (label.toLowerCase().contains("spoof") || !val.isEmpty()) ? 0xFFFFFFFF : (focused ? COL_TEXT : COL_TEXT_DIM);
         g.text(font, text, x + 8, y + 7, textCol);
+        if (focused && (System.currentTimeMillis() / 400 % 2 == 0)) {
+            int clamped = Math.max(0, Math.min(spoofCursor, val.length()));
+            int caretX = x + 8 + font.width(prefix + val.substring(0, clamped));
+            g.fill(caretX, y + 5, caretX + 1, y + 16, 0xFFFFFFFF);
+        }
 
         return y + h + 4;
     }
@@ -2020,6 +2066,14 @@ public class WishConfigScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean focused) {
+        try {
+            return handleMouseClicked(event, focused);
+        } finally {
+            syncTextInputState();
+        }
+    }
+
+    private boolean handleMouseClicked(MouseButtonEvent event, boolean focused) {
         int mx = (int) (Minecraft.getInstance().mouseHandler.xpos() * (double)this.width / (double)Minecraft.getInstance().getWindow().getScreenWidth());
         int my = (int) (Minecraft.getInstance().mouseHandler.ypos() * (double)this.height / (double)Minecraft.getInstance().getWindow().getScreenHeight());
 
@@ -2125,6 +2179,7 @@ public class WishConfigScreen extends Screen {
                         tabTransitionStartTime = System.currentTimeMillis();
                         setCategoryPopup(0);
                         hexInputFocused = spoofInputFocused = false;
+                        songSettingsOpen = false;
                         wordReplacerSection.clearFocus();
                         cosmeticSection.clearTransientState();
                         providerDropdownOpen = false;
@@ -2149,6 +2204,7 @@ public class WishConfigScreen extends Screen {
                         tabTransitionStartTime = System.currentTimeMillis();
                         setCategoryPopup(0);
                         hexInputFocused = spoofInputFocused = false;
+                        songSettingsOpen = false;
                         wordReplacerSection.clearFocus();
                         cosmeticSection.clearTransientState();
                         providerDropdownOpen = false;
@@ -2186,6 +2242,7 @@ public class WishConfigScreen extends Screen {
                     }
                 }
                 hexInputFocused = spoofInputFocused = false; wordReplacerSection.clearFocus();
+                songSettingsOpen = false;
                 providerDropdownOpen = false;
                 cosmeticDropdownOpen = false;
                 activeVisualDropdown = 0;
@@ -2342,20 +2399,32 @@ public class WishConfigScreen extends Screen {
             if (utilityCommandsOpen) {
                 int btnW = (cw - 6) / 2;
                 int btnH = 16;
-                int tx = cx;
-                int ty = cy;
-                int dotX = tx + btnW - 10;
-                int iBtnX = dotX - 18;
+                for (int i = 0; i < UTILITY_COMMAND_COUNT; i++) {
+                    int col = i % 2;
+                    int row = i / 2;
+                    int tx = cx + col * (btnW + 6);
+                    int ty = cy + row * (btnH + 3);
+                    int dotX = tx + btnW - 10;
+                    int iBtnX = dotX - 18;
 
-                if (mx >= iBtnX && mx < iBtnX + 12 && my >= ty && my < ty + btnH) {
-                    songSettingsOpen = !songSettingsOpen;
-                    return true;
-                } else if (mx >= tx && mx < tx + btnW && my >= ty && my < ty + btnH) {
-                    ModConfig.INSTANCE.enableSong = !ModConfig.INSTANCE.enableSong;
-                    ModConfig.INSTANCE.save();
-                    return true;
+                    if (i == 0 && mx >= iBtnX && mx < iBtnX + 12 && my >= ty && my < ty + btnH) {
+                        songSettingsOpen = !songSettingsOpen;
+                        return true;
+                    } else if (mx >= tx && mx < tx + btnW && my >= ty && my < ty + btnH) {
+                        if (i == 0) {
+                            ModConfig.INSTANCE.enableSong = !ModConfig.INSTANCE.enableSong;
+                        } else if (i == 1) {
+                            ModConfig.INSTANCE.enableCalcata = !ModConfig.INSTANCE.enableCalcata;
+                        } else if (i == 2) {
+                            ModConfig.INSTANCE.enableCalca50 = !ModConfig.INSTANCE.enableCalca50;
+                        } else if (i == 3) {
+                            ModConfig.INSTANCE.enableCalm = !ModConfig.INSTANCE.enableCalm;
+                        }
+                        ModConfig.INSTANCE.save();
+                        return true;
+                    }
                 }
-                cy += (btnH + 3) + 4;
+                cy += ((UTILITY_COMMAND_COUNT + 1) / 2) * (btnH + 3) + 4;
             }
             return false;
         } else if (activeTab == 1) {
@@ -2436,6 +2505,7 @@ public class WishConfigScreen extends Screen {
                     cY += 2 * 22 + 6;
                     if (mx >= cX && mx < cX + cW && my >= cY && my < cY + 22) {
                         spoofInputFocused = true;
+                        spoofCursor = ModConfig.INSTANCE.spoofedName != null ? ModConfig.INSTANCE.spoofedName.length() : 0;
                         hexInputFocused = false;
                         return true;
                     }
@@ -2502,8 +2572,8 @@ public class WishConfigScreen extends Screen {
             } cy += 26;
 
         } else if (activeTab == 8) {
-            int clipTop = py + 24;
-            int clipBottom = py + WIN_H - 10;
+            int clipTop = getCosmeticClipTop(py);
+            int clipBottom = getCosmeticClipBottom(py, WIN_H);
             if (cosmeticSection.handleClick(cx, clipTop, cw, clipBottom, mx, my)) {
                 return true;
             }
@@ -3012,6 +3082,14 @@ public class WishConfigScreen extends Screen {
         return super.mouseClicked(event, focused);
     }
 
+    private int getCosmeticClipTop(int py) {
+        return Math.max(py + 24, this.height / 2 - 58);
+    }
+
+    private int getCosmeticClipBottom(int py, int winH) {
+        return Math.max(getCosmeticClipTop(py) + 80, Math.min(this.height - 26, py + winH + 10));
+    }
+
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
         if (draggingSlider != -1) {
@@ -3029,7 +3107,11 @@ public class WishConfigScreen extends Screen {
         }
         if (spoofInputFocused && chr >= 32 && chr != 127 && !Character.isISOControl(chr)) {
             if (ModConfig.INSTANCE.spoofedName == null) ModConfig.INSTANCE.spoofedName = "";
-            if (ModConfig.INSTANCE.spoofedName.length() < 32) ModConfig.INSTANCE.spoofedName += chr;
+            if (ModConfig.INSTANCE.spoofedName.length() < 32) {
+                int pos = Math.max(0, Math.min(spoofCursor, ModConfig.INSTANCE.spoofedName.length()));
+                ModConfig.INSTANCE.spoofedName = ModConfig.INSTANCE.spoofedName.substring(0, pos) + chr + ModConfig.INSTANCE.spoofedName.substring(pos);
+                spoofCursor = pos + 1;
+            }
             ModConfig.INSTANCE.save(); return true;
         } else if (hexInputFocused) {
             int colorTarget = getActiveColorTarget();
@@ -3050,6 +3132,14 @@ public class WishConfigScreen extends Screen {
 
     @Override
     public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+        try {
+            return handleKeyPressed(event);
+        } finally {
+            syncTextInputState();
+        }
+    }
+
+    private boolean handleKeyPressed(net.minecraft.client.input.KeyEvent event) {
         if (activeTab == 7 && wordReplacerSection.handleKeyPressed(event, this.minecraft)) {
             return true;
         }
@@ -3061,7 +3151,12 @@ public class WishConfigScreen extends Screen {
                 if (spoofInputFocused) {
                     if (ModConfig.INSTANCE.spoofedName == null) ModConfig.INSTANCE.spoofedName = "";
                     int rem = 32 - ModConfig.INSTANCE.spoofedName.length();
-                    if (rem > 0) ModConfig.INSTANCE.spoofedName += clipboard.substring(0, Math.min(rem, clipboard.length()));
+                    if (rem > 0) {
+                        String insert = clipboard.substring(0, Math.min(rem, clipboard.length()));
+                        int pos = Math.max(0, Math.min(spoofCursor, ModConfig.INSTANCE.spoofedName.length()));
+                        ModConfig.INSTANCE.spoofedName = ModConfig.INSTANCE.spoofedName.substring(0, pos) + insert + ModConfig.INSTANCE.spoofedName.substring(pos);
+                        spoofCursor = pos + insert.length();
+                    }
                 } else if (hexInputFocused) {
                     String clean = clipboard.trim().toUpperCase();
                     if (!clean.startsWith("#")) clean = "#" + clean;
@@ -3074,10 +3169,42 @@ public class WishConfigScreen extends Screen {
                 return true;
             }
         }
-        if (key == GLFW.GLFW_KEY_BACKSPACE) {
-            if (spoofInputFocused && ModConfig.INSTANCE.spoofedName != null && ModConfig.INSTANCE.spoofedName.length() > 0) {
-                ModConfig.INSTANCE.spoofedName = ModConfig.INSTANCE.spoofedName.substring(0, ModConfig.INSTANCE.spoofedName.length() - 1);
-                ModConfig.INSTANCE.save(); return true;
+        if (spoofInputFocused) {
+            String cur = ModConfig.INSTANCE.spoofedName != null ? ModConfig.INSTANCE.spoofedName : "";
+            if (key == InputConstants.KEY_LEFT) {
+                spoofCursor = Math.max(0, Math.min(spoofCursor, cur.length()) - 1);
+                return true;
+            }
+            if (key == InputConstants.KEY_RIGHT) {
+                spoofCursor = Math.min(cur.length(), Math.max(0, spoofCursor) + 1);
+                return true;
+            }
+            if (key == InputConstants.KEY_HOME) {
+                spoofCursor = 0;
+                return true;
+            }
+            if (key == InputConstants.KEY_END) {
+                spoofCursor = cur.length();
+                return true;
+            }
+            if (key == InputConstants.KEY_DELETE) {
+                int pos = Math.max(0, Math.min(spoofCursor, cur.length()));
+                if (pos < cur.length()) {
+                    ModConfig.INSTANCE.spoofedName = cur.substring(0, pos) + cur.substring(pos + 1);
+                    ModConfig.INSTANCE.save();
+                }
+                return true;
+            }
+        }
+        if (key == InputConstants.KEY_BACKSPACE) {
+            if (spoofInputFocused && ModConfig.INSTANCE.spoofedName != null && !ModConfig.INSTANCE.spoofedName.isEmpty()) {
+                int pos = Math.max(0, Math.min(spoofCursor, ModConfig.INSTANCE.spoofedName.length()));
+                if (pos > 0) {
+                    ModConfig.INSTANCE.spoofedName = ModConfig.INSTANCE.spoofedName.substring(0, pos - 1) + ModConfig.INSTANCE.spoofedName.substring(pos);
+                    spoofCursor = pos - 1;
+                    ModConfig.INSTANCE.save();
+                }
+                return true;
             } else if (hexInputFocused) {
                 int colorTarget = getActiveColorTarget();
                 String cur = getHexForColorTarget(colorTarget);
@@ -3090,7 +3217,12 @@ public class WishConfigScreen extends Screen {
                 return true;
             }
         }
-        if (key == GLFW.GLFW_KEY_ESCAPE) {
+        if (key == InputConstants.KEY_ESCAPE) {
+            if (songSettingsOpen) {
+                songSettingsOpen = false;
+                providerDropdownOpen = false;
+                return true;
+            }
             if (openCategoryPopup > 0) {
                 setCategoryPopup(0);
                 return true;
@@ -3167,6 +3299,11 @@ public class WishConfigScreen extends Screen {
             } else if (activeTab == 5 || activeTab == 8) {
                 cw = 280;
                 cx = this.width / 2 + 55;
+                if (activeTab == 8) {
+                    clipTop = getCosmeticClipTop(py);
+                    clipBottom = getCosmeticClipBottom(py, mainWinH);
+                    clipHeight = Math.max(1, clipBottom - clipTop);
+                }
             }
 
             if (mx >= cx && mx <= cx + cw + 10 && my >= clipTop && my <= clipBottom) {
@@ -3178,7 +3315,7 @@ public class WishConfigScreen extends Screen {
                     totalContentH += hH + 4;
                     if (funCommandsOpen) totalContentH += ((14 + 1) / 2) * (16 + 3) + 4;
                     totalContentH += hH + 4;
-                    if (utilityCommandsOpen) totalContentH += ((1 + 1) / 2) * (16 + 3) + 4;
+                    if (utilityCommandsOpen) totalContentH += ((UTILITY_COMMAND_COUNT + 1) / 2) * (16 + 3) + 4;
 
                     int maxScroll = Math.max(0, totalContentH - clipHeight);
                     commandsScrollY = Math.max(0, Math.min(maxScroll, commandsScrollY - (int)(scrollY * 18)));
@@ -3250,6 +3387,12 @@ public class WishConfigScreen extends Screen {
             playerObj.addProperty("wing", ModConfig.INSTANCE.selectedWing);
             playerObj.addProperty("halo", ModConfig.INSTANCE.selectedHalo);
             playerObj.addProperty("particle", ModConfig.INSTANCE.selectedParticle);
+            if (ModConfig.INSTANCE.selectedRemoteBack != null && !ModConfig.INSTANCE.selectedRemoteBack.isEmpty()) {
+                playerObj.addProperty("remoteBack", ModConfig.INSTANCE.selectedRemoteBack);
+            }
+            if (ModConfig.INSTANCE.selectedRemoteHat != null && !ModConfig.INSTANCE.selectedRemoteHat.isEmpty()) {
+                playerObj.addProperty("remoteHat", ModConfig.INSTANCE.selectedRemoteHat);
+            }
             if (ModConfig.INSTANCE.cosmeticCustomColorEnabled) {
                 playerObj.addProperty("cosmeticColor", ModConfig.INSTANCE.cosmeticCustomColor);
             }

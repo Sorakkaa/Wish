@@ -35,6 +35,9 @@ public class ModConfig {
 	public boolean enableGc = true;
 	public boolean enablePc = true;
 	public boolean enableSong = true;
+	public boolean enableCalcata = true;
+	public boolean enableCalca50 = true;
+	public boolean enableCalm = true;
 	public boolean enableMeow = true;
 	public boolean enableWanted = true;
 	public boolean enableKiss = true;
@@ -64,10 +67,13 @@ public class ModConfig {
 	public int selectedWing = 0;
 	public int selectedHalo = 0;
 	public int selectedParticle = 0;
+	public String selectedRemoteBack = "";
+	public String selectedRemoteHat = "";
 	public boolean cosmeticCustomColorEnabled = false;
 	public String cosmeticCustomColor = "#FF55FF";
 	public boolean enableCosmeticAutoSync = true;
 	public String cosmeticSyncApiUrl = "";
+	public String cosmeticCatalogUrl = "";
 
 	public boolean enablePlayerSpin = false;
 	public float playerSpinSpeedY = 0.00f;
@@ -271,6 +277,14 @@ public class ModConfig {
 					INSTANCE.selectedWing = com.wish.client.features.cosmetic.PlayerCosmeticsManager.clampId(INSTANCE.selectedWing);
 					INSTANCE.selectedHalo = com.wish.client.features.cosmetic.PlayerCosmeticsManager.clampId(INSTANCE.selectedHalo);
 					INSTANCE.selectedParticle = com.wish.client.features.cosmetic.PlayerCosmeticsManager.clampId(INSTANCE.selectedParticle);
+					INSTANCE.selectedRemoteBack = com.wish.client.features.cosmetic.remote.RemoteCosmeticDefinition.sanitizeId(INSTANCE.selectedRemoteBack);
+					INSTANCE.selectedRemoteHat = com.wish.client.features.cosmetic.remote.RemoteCosmeticDefinition.sanitizeId(INSTANCE.selectedRemoteHat);
+					if (!INSTANCE.selectedRemoteBack.isEmpty()) {
+						INSTANCE.selectedWing = 0;
+					}
+					if (!INSTANCE.selectedRemoteHat.isEmpty()) {
+						INSTANCE.selectedHalo = 0;
+					}
 					INSTANCE.selectedTrail = com.wish.client.features.cosmetic.PlayerCosmeticsManager.clampTrailId(INSTANCE.selectedTrail);
 					if (INSTANCE.selectedTrail == 0 && INSTANCE.enableCatPawTrails) {
 						INSTANCE.selectedTrail = 1;
@@ -283,6 +297,7 @@ public class ModConfig {
 							? com.wish.client.color.ColorUtils.formatHexRgb(parsedCosmeticRgb)
 							: "#FF55FF";
 					INSTANCE.cosmeticSyncApiUrl = INSTANCE.cosmeticSyncApiUrl != null ? INSTANCE.cosmeticSyncApiUrl.trim() : "";
+					INSTANCE.cosmeticCatalogUrl = INSTANCE.cosmeticCatalogUrl != null ? INSTANCE.cosmeticCatalogUrl.trim() : "";
 					if (INSTANCE.ignoredUpdateVersion == null) {
 						INSTANCE.ignoredUpdateVersion = "";
 					} else {

@@ -35,8 +35,246 @@ final class CosmeticHaloRenderer {
             case 8 -> renderSakuraWreathHalo(pose, vc, centerY, ageTicks, renderSolid, renderGlow);
             case 9 -> renderStarlightAstrolabeHalo(pose, vc, centerY, ageTicks, renderSolid, renderGlow);
             case 10 -> renderEclipseHalo(pose, vc, centerY, ageTicks, renderSolid, renderGlow);
+            case 11 -> renderRoundShadesHat(pose, vc, renderSolid);
+            case 12 -> renderFrierenFlowerCrownHat(pose, vc, ageTicks, renderSolid, renderGlow);
             default -> {}
         }
+    }
+
+    private static void renderFrierenFlowerCrownHat(
+            PoseStack.Pose pose,
+            VertexConsumer vc,
+            float ageTicks,
+            boolean renderSolid,
+            boolean renderGlow
+    ) {
+
+        final float crownY = -0.465f;
+        final float crownR = 0.322f;
+        final int blossoms = 12;
+
+        float[] orbUv = HALO_ORB_UV_SCRATCH.get();
+        float[] sparkUv = HALO_SPARK_UV_SCRATCH.get();
+        CosmeticAtlasMath.getCellUv(CosmeticAtlasMath.CELL_ORB, orbUv);
+        CosmeticAtlasMath.getCellUv(CosmeticAtlasMath.CELL_SPARK, sparkUv);
+
+        if (renderSolid) {
+
+            emitVolumetricTorus(pose, vc, 0.0f, crownY, 0.0f, crownR, 0.018f, 24, 0.0f, 0.02f, 76, 148, 92, 255);
+            emitVolumetricTorus(pose, vc, 0.0f, crownY - 0.014f, 0.0f, crownR - 0.005f, 0.010f, 20, 0.35f, -0.02f, 236, 208, 126, 255);
+
+            for (int i = 0; i < blossoms; i++) {
+                float a = (i * TAU) / blossoms;
+                float ca = Mth.cos(a);
+                float sa = Mth.sin(a);
+                float by = crownY - 0.018f + Mth.sin(i * 1.9f) * 0.018f;
+                float bx = ca * (crownR + 0.024f);
+                float bz = sa * (crownR + 0.024f);
+
+                float tx = -sa;
+                float tz = ca;
+
+                float leafX = bx + tx * 0.068f;
+                float leafZ = bz + tz * 0.068f;
+                CosmeticGeometryHelper.emit3DBoneSegment(pose, vc, FULL_BRIGHT,
+                        bx, by + 0.010f, bz, 0.014f,
+                        leafX, by + 0.018f, leafZ, 0.005f,
+                        72, 158, 94, 255);
+
+                boolean lightVariant = (i & 1) == 1;
+                int pr = lightVariant ? 168 : 92;
+                int pg = lightVariant ? 232 : 196;
+                int pb = 255;
+                float petalLen = lightVariant ? 0.078f : 0.092f;
+                float petalW = 0.032f;
+
+                for (int p = 0; p < 5; p++) {
+                    float pa = (p * TAU) / 5.0f + i * 0.42f;
+                    float cp = Mth.cos(pa);
+                    float sp = Mth.sin(pa);
+                    float dx = tx * cp + ca * 0.30f;
+                    float dy = sp;
+                    float dz = tz * cp + sa * 0.30f;
+                    float sideX = -tx * sp;
+                    float sideY = cp;
+                    float sideZ = -tz * sp;
+
+                    float midX = bx + dx * (petalLen * 0.55f);
+                    float midY = by + dy * (petalLen * 0.55f);
+                    float midZ = bz + dz * (petalLen * 0.55f);
+                    float tipX = bx + dx * petalLen;
+                    float tipY = by + dy * petalLen;
+                    float tipZ = bz + dz * petalLen;
+
+                    CosmeticGeometryHelper.emitQuadWhiteDoubleSided(pose, vc, FULL_BRIGHT,
+                            bx, by, bz,
+                            midX + sideX * petalW, midY + sideY * petalW, midZ + sideZ * petalW,
+                            tipX, tipY, tipZ,
+                            midX - sideX * petalW, midY - sideY * petalW, midZ - sideZ * petalW,
+                            pr, pg, pb, 252);
+                }
+
+                CosmeticGeometryHelper.emit3DBoneSegment(pose, vc, FULL_BRIGHT,
+                        bx - ca * 0.006f, by, bz - sa * 0.006f, 0.022f,
+                        bx + ca * 0.020f, by - 0.004f, bz + sa * 0.020f, 0.012f,
+                        255, 228, 126, 255);
+            }
+        }
+
+        if (renderGlow) {
+            for (int i = 0; i < blossoms; i += 2) {
+                float a = (i * TAU) / blossoms;
+                float bx = Mth.cos(a) * (crownR + 0.044f);
+                float by = crownY - 0.020f + Mth.sin(i * 1.9f) * 0.018f;
+                float bz = Mth.sin(a) * (crownR + 0.044f);
+                float pulse = 0.042f + 0.014f * Mth.sin(ageTicks * 0.16f + i * 1.3f);
+                emitGlowBillboard(pose, vc, bx, by, bz, pulse, ageTicks * 0.04f + i,
+                        orbUv, sparkUv, 132, 214, 255, 195);
+            }
+        }
+    }
+
+    private static void renderRoundShadesHat(PoseStack.Pose pose, VertexConsumer vc, boolean renderSolid) {
+        if (!renderSolid) {
+            return;
+        }
+
+        final float lensR = 0.106f;
+        final float lensOffsetX = 0.126f;
+        final float centerY = -0.562f;
+        final float centerZ = -0.278f;
+        final float tiltRad = (float) Math.toRadians(24.0);
+        final float cosT = Mth.cos(tiltRad);
+        final float sinT = Mth.sin(tiltRad);
+
+        final float upY = -cosT;
+        final float upZ = sinT;
+        final float normY = -sinT;
+        final float normZ = -cosT;
+        final int segments = 24;
+        final float rimTubeR = 0.0105f;
+
+        for (int side = -1; side <= 1; side += 2) {
+            float lcx = side * lensOffsetX;
+
+            float prevX = 0.0f, prevY = 0.0f, prevZ = 0.0f;
+            for (int i = 0; i <= segments; i++) {
+                float a = (i * TAU) / segments;
+                float ca = Mth.cos(a);
+                float sa = Mth.sin(a);
+                float px = lcx + ca * lensR;
+                float py = centerY + sa * lensR * upY;
+                float pz = centerZ + sa * lensR * upZ;
+
+                if (i > 0) {
+
+                    int rimTone = sa > 0.25f ? 52 : 34;
+                    CosmeticGeometryHelper.emit3DBoneSegment(pose, vc, FULL_BRIGHT,
+                            prevX, prevY, prevZ, rimTubeR,
+                            px, py, pz, rimTubeR,
+                            rimTone, rimTone - 2, rimTone + 8, 255);
+
+                    float inPrevX = Mth.lerp(0.94f, lcx, prevX);
+                    float inPrevY = Mth.lerp(0.94f, centerY, prevY);
+                    float inPrevZ = Mth.lerp(0.94f, centerZ, prevZ);
+                    float inCurrX = Mth.lerp(0.94f, lcx, px);
+                    float inCurrY = Mth.lerp(0.94f, centerY, py);
+                    float inCurrZ = Mth.lerp(0.94f, centerZ, pz);
+
+                    int lensTone = sa > 0.0f ? 32 : 48;
+                    CosmeticGeometryHelper.emitQuadWhiteDoubleSided(pose, vc, FULL_BRIGHT,
+                            lcx, centerY, centerZ,
+                            lcx, centerY, centerZ,
+                            inCurrX, inCurrY, inCurrZ,
+                            inPrevX, inPrevY, inPrevZ,
+                            lensTone + 10, lensTone, lensTone + 14, 232);
+                }
+                prevX = px;
+                prevY = py;
+                prevZ = pz;
+            }
+
+            float gOff = 0.0045f;
+            float gx0 = lcx - 0.058f, gy0 = centerY + 0.048f * upY + normY * gOff, gz0 = centerZ + 0.048f * upZ + normZ * gOff;
+            float gx1 = lcx - 0.028f, gy1 = centerY + 0.068f * upY + normY * gOff, gz1 = centerZ + 0.068f * upZ + normZ * gOff;
+            float gx2 = lcx + 0.022f, gy2 = centerY + 0.012f * upY + normY * gOff, gz2 = centerZ + 0.012f * upZ + normZ * gOff;
+            float gx3 = lcx - 0.008f, gy3 = centerY - 0.008f * upY + normY * gOff, gz3 = centerZ - 0.008f * upZ + normZ * gOff;
+            CosmeticGeometryHelper.emitQuadWhiteDoubleSided(pose, vc, FULL_BRIGHT,
+                    gx0, gy0, gz0, gx1, gy1, gz1, gx2, gy2, gz2, gx3, gy3, gz3,
+                    215, 205, 230, 86);
+
+            float padX = side * (lensOffsetX - lensR + 0.014f);
+            float padY = centerY - 0.028f * upY - normY * 0.018f;
+            float padZ = centerZ - 0.028f * upZ - normZ * 0.018f;
+            CosmeticGeometryHelper.emit3DBoneSegment(pose, vc, FULL_BRIGHT,
+                    padX, padY + 0.013f * upY, padZ + 0.013f * upZ, 0.0055f,
+                    padX, padY - 0.013f * upY, padZ - 0.013f * upZ, 0.0055f,
+                    210, 210, 222, 155);
+
+            float hingeInX = side * (lensOffsetX + lensR);
+            float hingeOutX = side * 0.256f;
+            float hingeY = centerY + 0.006f * upY;
+            float hingeZ = centerZ + 0.006f * upZ;
+
+            float armBendX = side * 0.296f;
+            float armBendY = centerY + 0.012f;
+            float armBendZ = -0.210f;
+
+            float armMidX = side * 0.296f;
+            float armMidY = -0.500f;
+            float armMidZ = 0.140f;
+
+            float tipStartX = side * 0.296f;
+            float tipStartY = -0.476f;
+            float tipStartZ = 0.220f;
+
+            float tipEndX = side * 0.290f;
+            float tipEndY = -0.398f;
+            float tipEndZ = 0.264f;
+
+            CosmeticGeometryHelper.emit3DBoneSegment(pose, vc, FULL_BRIGHT,
+                    hingeInX, hingeY, hingeZ, 0.0092f,
+                    hingeOutX, hingeY, hingeZ, 0.0092f,
+                    38, 36, 46, 255);
+            CosmeticGeometryHelper.emit3DBoneSegment(pose, vc, FULL_BRIGHT,
+                    hingeOutX, hingeY, hingeZ, 0.0072f,
+                    armBendX, armBendY, armBendZ, 0.0068f,
+                    38, 36, 46, 255);
+            CosmeticGeometryHelper.emit3DBoneSegment(pose, vc, FULL_BRIGHT,
+                    armBendX, armBendY, armBendZ, 0.0065f,
+                    armMidX, armMidY, armMidZ, 0.0065f,
+                    44, 42, 52, 255);
+            CosmeticGeometryHelper.emit3DBoneSegment(pose, vc, FULL_BRIGHT,
+                    armMidX, armMidY, armMidZ, 0.0085f,
+                    tipStartX, tipStartY, tipStartZ, 0.0105f,
+                    30, 28, 38, 255);
+            CosmeticGeometryHelper.emit3DBoneSegment(pose, vc, FULL_BRIGHT,
+                    tipStartX, tipStartY, tipStartZ, 0.0105f,
+                    tipEndX, tipEndY, tipEndZ, 0.0082f,
+                    26, 24, 32, 255);
+        }
+
+        float bx0 = -(lensOffsetX - lensR);
+        float bx1 = -0.010f;
+        float bx2 = 0.010f;
+        float bx3 = (lensOffsetX - lensR);
+        float byBase = centerY + 0.014f * upY;
+        float bzBase = centerZ + 0.014f * upZ;
+        float byArch = centerY + 0.036f * upY;
+        float bzArch = centerZ + 0.036f * upZ;
+
+        CosmeticGeometryHelper.emit3DBoneSegment(pose, vc, FULL_BRIGHT,
+                bx0, byBase, bzBase, 0.0082f,
+                bx1, byArch, bzArch, 0.0082f,
+                46, 44, 56, 255);
+        CosmeticGeometryHelper.emit3DBoneSegment(pose, vc, FULL_BRIGHT,
+                bx1, byArch, bzArch, 0.0082f,
+                bx2, byArch, bzArch, 0.0082f,
+                56, 54, 68, 255);
+        CosmeticGeometryHelper.emit3DBoneSegment(pose, vc, FULL_BRIGHT,
+                bx2, byArch, bzArch, 0.0082f,
+                bx3, byBase, bzBase, 0.0082f,
+                46, 44, 56, 255);
     }
 
     private static void renderAngelRingHalo(PoseStack.Pose pose, VertexConsumer vc, float centerY, float ageTicks, boolean renderSolid, boolean renderGlow) {

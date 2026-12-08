@@ -48,13 +48,25 @@ public class CustomModelManager {
 
     public static volatile boolean bypassReplacement = false;
     private static volatile boolean toolHighlightRefreshPending = false;
+    private static volatile boolean hasVisualOverrides = false;
+    private static volatile boolean hasNameOverrides = false;
     private static final Map<String, String> overrides = new ConcurrentHashMap<>();
+    private static final Map<String, String> overridesLower = new ConcurrentHashMap<>();
+
+    private static final Map<CustomData, SkyblockData> customDataSbCache = Collections.synchronizedMap(
+        new LinkedHashMap<CustomData, SkyblockData>(128, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<CustomData, SkyblockData> eldest) {
+                return size() > 512;
+            }
+        }
+    );
 
     private static final Map<ItemStack, SkyblockData> sbDataCache = Collections.synchronizedMap(
         new LinkedHashMap<ItemStack, SkyblockData>(128, 0.75f, true) {
             @Override
             protected boolean removeEldestEntry(Map.Entry<ItemStack, SkyblockData> eldest) {
-                return size() > 256;
+                return size() > 512;
             }
         }
     );
@@ -63,14 +75,20 @@ public class CustomModelManager {
         new LinkedHashMap<ItemStack, ItemStack>(128, 0.75f, true) {
             @Override
             protected boolean removeEldestEntry(Map.Entry<ItemStack, ItemStack> eldest) {
-                return size() > 256;
+                return size() > 512;
             }
         }
     );
 
+    private static final Map<Item, ItemStack> noCustomDataReplacementCache = new ConcurrentHashMap<>();
+    private static final Map<Item, Component> noCustomDataNameCache = new ConcurrentHashMap<>();
+    private static final Component NO_CUSTOM_NAME_SENTINEL = Component.empty();
+
     private static final Map<String, Item> modelItemCache = new ConcurrentHashMap<>();
     private static final Map<String, Boolean> glowOverrides = new ConcurrentHashMap<>();
+    private static final Map<String, Boolean> glowOverridesLower = new ConcurrentHashMap<>();
     private static final Map<String, String> nameOverrides = new ConcurrentHashMap<>();
+    private static final Map<String, String> nameOverridesLower = new ConcurrentHashMap<>();
     private static final Map<String, Component> compiledNameCache = Collections.synchronizedMap(
         new LinkedHashMap<String, Component>(64, 0.75f, true) {
             @Override
@@ -175,13 +193,27 @@ public class CustomModelManager {
         loadJson();
     }
 
+    private static void refreshOverrideFlags() {
+        hasVisualOverrides = !overrides.isEmpty() || !glowOverrides.isEmpty();
+        hasNameOverrides = !nameOverrides.isEmpty();
+    }
+
+    public static boolean hasActiveVisualOverrides() {
+        return !bypassReplacement && hasVisualOverrides && ModConfig.INSTANCE.enableCustomItemModels;
+    }
+
+    public static boolean hasActiveNameOverrides() {
+        return !bypassReplacement && hasNameOverrides && ModConfig.INSTANCE.enableCustomItemModels;
+    }
+
     public static synchronized void loadJson() {
         overrides.clear();
+        overridesLower.clear();
         glowOverrides.clear();
+        glowOverridesLower.clear();
         nameOverrides.clear();
-        compiledNameCache.clear();
-        replacementCache.clear();
-        sbDataCache.clear();
+        nameOverridesLower.clear();
+        clearCaches();
         try {
             Files.createDirectories(CONFIG_DIR);
             Path toRead = null;
@@ -203,7 +235,7 @@ public class CustomModelManager {
                     for (String key : modelsObj.keySet()) {
                         JsonElement val = modelsObj.get(key);
                         if (val != null && val.isJsonPrimitive()) {
-                            overrides.put(key, val.getAsString());
+                            putCaseInsensitive(overrides, overridesLower, key, val.getAsString());
                         }
                     }
                 }
@@ -212,7 +244,7 @@ public class CustomModelManager {
                     for (String key : glowObj.keySet()) {
                         JsonElement val = glowObj.get(key);
                         if (val != null && val.isJsonPrimitive()) {
-                            glowOverrides.put(key, val.getAsBoolean());
+                            putCaseInsensitive(glowOverrides, glowOverridesLower, key, val.getAsBoolean());
                         }
                     }
                 }
@@ -223,7 +255,7 @@ public class CustomModelManager {
                         if (val != null && val.isJsonPrimitive()) {
                             String sanitized = ItemNameFormatter.sanitizeInput(val.getAsString());
                             if (!sanitized.isEmpty()) {
-                                nameOverrides.put(key, sanitized);
+                                putCaseInsensitive(nameOverrides, nameOverridesLower, key, sanitized);
                             }
                         }
                     }
@@ -232,7 +264,7 @@ public class CustomModelManager {
                     for (String key : obj.keySet()) {
                         JsonElement val = obj.get(key);
                         if (val != null && val.isJsonPrimitive() && !key.equals("description")) {
-                            overrides.put(key, val.getAsString());
+                            putCaseInsensitive(overrides, overridesLower, key, val.getAsString());
                         }
                     }
                 }
@@ -242,12 +274,16 @@ public class CustomModelManager {
                 }
             } else {
                 if (!ModConfig.INSTANCE.itemModelOverrides.isEmpty()) {
-                    overrides.putAll(ModConfig.INSTANCE.itemModelOverrides);
+                    for (Map.Entry<String, String> e : ModConfig.INSTANCE.itemModelOverrides.entrySet()) {
+                        putCaseInsensitive(overrides, overridesLower, e.getKey(), e.getValue());
+                    }
                     saveJson();
                 }
             }
         } catch (Exception e) {
             LOGGER.error("Failed to load custom item models", e);
+        } finally {
+            refreshOverrideFlags();
         }
     }
 
@@ -330,6 +366,17 @@ public class CustomModelManager {
             return empty;
         }
 
+        SkyblockData cachedByData;
+        synchronized (customDataSbCache) {
+            cachedByData = customDataSbCache.get(customData);
+        }
+        if (cachedByData != null) {
+            synchronized (sbDataCache) {
+                sbDataCache.put(stack, cachedByData);
+            }
+            return cachedByData;
+        }
+
         try {
             CompoundTag tag = customData.copyTag();
             String id = null;
@@ -364,6 +411,9 @@ public class CustomModelManager {
 
             if ((id != null && !id.isEmpty()) || (uuid != null && !uuid.isEmpty())) {
                 SkyblockData result = new SkyblockData(id, uuid);
+                synchronized (customDataSbCache) {
+                    customDataSbCache.put(customData, result);
+                }
                 synchronized (sbDataCache) {
                     sbDataCache.put(stack, result);
                 }
@@ -372,6 +422,9 @@ public class CustomModelManager {
         } catch (Exception ignored) {}
 
         SkyblockData empty = new SkyblockData("", "");
+        synchronized (customDataSbCache) {
+            customDataSbCache.put(customData, empty);
+        }
         synchronized (sbDataCache) {
             sbDataCache.put(stack, empty);
         }
@@ -473,10 +526,26 @@ public class CustomModelManager {
     }
 
     public static ItemStack getReplacement(ItemStack stack) {
-        if (bypassReplacement) return stack;
-        if (!ModConfig.INSTANCE.enableCustomItemModels) return stack;
-        if (stack == null || stack.isEmpty()) return stack;
-        if (overrides.isEmpty() && glowOverrides.isEmpty()) return stack;
+        if (!hasActiveVisualOverrides() || stack == null || stack.isEmpty()) {
+            return stack;
+        }
+
+        CustomData customData = stack.get(DataComponents.CUSTOM_DATA);
+        if (customData == null || customData.isEmpty()) {
+            Item item = stack.getItem();
+            ItemStack cachedVanilla = noCustomDataReplacementCache.get(item);
+            if (cachedVanilla == ItemStack.EMPTY) {
+                return stack;
+            }
+            if (cachedVanilla != null) {
+                if (cachedVanilla.getCount() == stack.getCount()) {
+                    return cachedVanilla;
+                }
+                ItemStack resized = cachedVanilla.copy();
+                resized.setCount(stack.getCount());
+                return resized;
+            }
+        }
 
         ItemStack cached;
         synchronized (replacementCache) {
@@ -497,7 +566,8 @@ public class CustomModelManager {
         try {
             String repKey = null;
             String matchedTargetKey = null;
-            SkyblockData sbData = extractSkyblockData(stack);
+            boolean hasCustomData = customData != null && !customData.isEmpty();
+            SkyblockData sbData = hasCustomData ? extractSkyblockData(stack) : null;
 
             if (sbData != null && !sbData.uuid.isEmpty()) {
                 repKey = getOverride(sbData.uuid);
@@ -513,15 +583,13 @@ public class CustomModelManager {
                 if (repKey != null) matchedTargetKey = sbData.id;
             }
 
-            if (repKey == null) {
-                Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
-                if (id != null) {
-                    repKey = getOverride(id.toString());
-                    if (repKey != null) matchedTargetKey = id.toString();
-                    if (repKey == null) {
-                        repKey = getOverride(id.getPath());
-                        if (repKey != null) matchedTargetKey = id.getPath();
-                    }
+            Identifier itemId = BuiltInRegistries.ITEM.getKey(stack.getItem());
+            if (repKey == null && itemId != null) {
+                repKey = getOverride(itemId.toString());
+                if (repKey != null) matchedTargetKey = itemId.toString();
+                if (repKey == null) {
+                    repKey = getOverride(itemId.getPath());
+                    if (repKey != null) matchedTargetKey = itemId.getPath();
                 }
             }
 
@@ -530,14 +598,12 @@ public class CustomModelManager {
                     matchedTargetKey = sbData.uuid;
                 } else if (sbData != null && !sbData.id.isEmpty() && getGlowOverride(sbData.id) != null) {
                     matchedTargetKey = sbData.id;
-                } else {
-                    Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
-                    if (id != null && (getGlowOverride(id.toString()) != null || getGlowOverride(id.getPath()) != null)) {
-                        matchedTargetKey = id.toString();
-                    }
+                } else if (itemId != null && (getGlowOverride(itemId.toString()) != null || getGlowOverride(itemId.getPath()) != null)) {
+                    matchedTargetKey = itemId.toString();
                 }
             }
 
+            boolean isModelReplacement = false;
             ItemStack result = null;
             if (repKey != null && !repKey.isEmpty() && !"default".equalsIgnoreCase(repKey)) {
                 ItemStack rep = createItemStackForModel(repKey, stack);
@@ -546,6 +612,7 @@ public class CustomModelManager {
                     if (rep.has(DataComponents.ITEM_MODEL)) {
                         result.set(DataComponents.ITEM_MODEL, rep.get(DataComponents.ITEM_MODEL));
                     }
+                    isModelReplacement = true;
                 }
             }
 
@@ -558,12 +625,18 @@ public class CustomModelManager {
                 if (glow != null) {
                     result.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, glow);
                 }
-                synchronized (replacementCache) {
-                    replacementCache.put(stack, result);
+                if (!hasCustomData && isModelReplacement && noCustomDataReplacementCache.size() < 2048) {
+                    noCustomDataReplacementCache.putIfAbsent(stack.getItem(), result);
+                } else {
+                    synchronized (replacementCache) {
+                        replacementCache.put(stack, result);
+                    }
                 }
                 return result;
             }
-            if (sbData != null && (!sbData.id.isEmpty() || !sbData.uuid.isEmpty())) {
+            if (!hasCustomData && noCustomDataReplacementCache.size() < 2048) {
+                noCustomDataReplacementCache.putIfAbsent(stack.getItem(), ItemStack.EMPTY);
+            } else {
                 synchronized (replacementCache) {
                     replacementCache.put(stack, stack);
                 }
@@ -573,23 +646,37 @@ public class CustomModelManager {
         return stack;
     }
 
-    private static <T> T getCaseInsensitive(Map<String, T> map, String key) {
-        if (key == null) return null;
+    private static <T> void putCaseInsensitive(Map<String, T> exactMap, Map<String, T> lowerMap, String key, T val) {
+        if (key == null || val == null) return;
         String trimmed = key.trim();
-        if (trimmed.isEmpty()) return null;
-        T val = map.get(trimmed);
-        if (val == null) val = map.get(trimmed.toUpperCase(Locale.ROOT));
-        if (val == null) val = map.get(trimmed.toLowerCase(Locale.ROOT));
-        return val;
+        if (trimmed.isEmpty()) return;
+        exactMap.put(trimmed, val);
+        lowerMap.put(trimmed.toLowerCase(Locale.ROOT), val);
     }
 
-    private static void removeCaseInsensitive(Map<String, ?> map, String key) {
+    private static <T> T getCaseInsensitive(Map<String, T> exactMap, Map<String, T> lowerMap, String key) {
+        if (key == null || key.isEmpty()) return null;
+        T val = exactMap.get(key);
+        if (val != null) return val;
+        String trimmed = key.trim();
+        if (trimmed.isEmpty()) return null;
+        if (trimmed != key) {
+            val = exactMap.get(trimmed);
+            if (val != null) return val;
+        }
+        val = lowerMap.get(trimmed);
+        if (val != null) return val;
+        return lowerMap.get(trimmed.toLowerCase(Locale.ROOT));
+    }
+
+    private static void removeCaseInsensitive(Map<String, ?> exactMap, Map<String, ?> lowerMap, String key) {
         if (key == null) return;
         String trimmed = key.trim();
         if (trimmed.isEmpty()) return;
-        map.remove(trimmed);
-        map.remove(trimmed.toUpperCase(Locale.ROOT));
-        map.remove(trimmed.toLowerCase(Locale.ROOT));
+        exactMap.remove(trimmed);
+        exactMap.remove(trimmed.toUpperCase(Locale.ROOT));
+        exactMap.remove(trimmed.toLowerCase(Locale.ROOT));
+        lowerMap.remove(trimmed.toLowerCase(Locale.ROOT));
     }
 
     private static void clearCaches() {
@@ -599,9 +686,14 @@ public class CustomModelManager {
         synchronized (sbDataCache) {
             sbDataCache.clear();
         }
+        synchronized (customDataSbCache) {
+            customDataSbCache.clear();
+        }
         synchronized (compiledNameCache) {
             compiledNameCache.clear();
         }
+        noCustomDataReplacementCache.clear();
+        noCustomDataNameCache.clear();
     }
 
     public static synchronized void setOverride(String targetId, String modelId) {
@@ -609,46 +701,49 @@ public class CustomModelManager {
         String trimmedTarget = targetId.trim();
 
         if (modelId == null || modelId.isEmpty() || "default".equalsIgnoreCase(modelId)) {
-            removeCaseInsensitive(overrides, trimmedTarget);
+            removeCaseInsensitive(overrides, overridesLower, trimmedTarget);
         } else {
-            overrides.put(trimmedTarget, modelId.trim());
+            putCaseInsensitive(overrides, overridesLower, trimmedTarget, modelId.trim());
         }
+        refreshOverrideFlags();
         clearCaches();
         saveJsonAsync();
     }
 
-    public static synchronized String getOverride(String targetId) {
-        return getCaseInsensitive(overrides, targetId);
+    public static String getOverride(String targetId) {
+        return getCaseInsensitive(overrides, overridesLower, targetId);
     }
 
     public static synchronized void removeOverride(String targetId) {
         if (targetId == null) return;
-        removeCaseInsensitive(overrides, targetId);
-        removeCaseInsensitive(glowOverrides, targetId);
-        removeCaseInsensitive(nameOverrides, targetId);
+        removeCaseInsensitive(overrides, overridesLower, targetId);
+        removeCaseInsensitive(glowOverrides, glowOverridesLower, targetId);
+        removeCaseInsensitive(nameOverrides, nameOverridesLower, targetId);
+        refreshOverrideFlags();
         clearCaches();
         requestToolHighlightRefresh();
         saveJsonAsync();
     }
 
-    public static synchronized Boolean getGlowOverride(String targetKey) {
-        return getCaseInsensitive(glowOverrides, targetKey);
+    public static Boolean getGlowOverride(String targetKey) {
+        return getCaseInsensitive(glowOverrides, glowOverridesLower, targetKey);
     }
 
     public static synchronized void setGlowOverride(String targetKey, Boolean glow) {
         if (targetKey == null || targetKey.isEmpty()) return;
         String trimmedKey = targetKey.trim();
         if (glow == null) {
-            removeCaseInsensitive(glowOverrides, trimmedKey);
+            removeCaseInsensitive(glowOverrides, glowOverridesLower, trimmedKey);
         } else {
-            glowOverrides.put(trimmedKey, glow);
+            putCaseInsensitive(glowOverrides, glowOverridesLower, trimmedKey, glow);
         }
+        refreshOverrideFlags();
         clearCaches();
         saveJsonAsync();
     }
 
     public static String getNameOverride(String targetKey) {
-        return getCaseInsensitive(nameOverrides, targetKey);
+        return getCaseInsensitive(nameOverrides, nameOverridesLower, targetKey);
     }
 
     public static synchronized void setNameOverride(String targetKey, String formattedName) {
@@ -656,10 +751,11 @@ public class CustomModelManager {
         String trimmedKey = targetKey.trim();
         String sanitized = ItemNameFormatter.sanitizeInput(formattedName);
         if (sanitized.isEmpty()) {
-            removeCaseInsensitive(nameOverrides, trimmedKey);
+            removeCaseInsensitive(nameOverrides, nameOverridesLower, trimmedKey);
         } else {
-            nameOverrides.put(trimmedKey, sanitized);
+            putCaseInsensitive(nameOverrides, nameOverridesLower, trimmedKey, sanitized);
         }
+        refreshOverrideFlags();
         clearCaches();
         requestToolHighlightRefresh();
         saveJsonAsync();
@@ -692,8 +788,25 @@ public class CustomModelManager {
     }
 
     public static Component getCustomNameComponent(ItemStack stack) {
-        if (!ModConfig.INSTANCE.enableCustomItemModels || stack == null || stack.isEmpty() || nameOverrides.isEmpty()) {
+        if (!hasActiveNameOverrides() || stack == null || stack.isEmpty()) {
             return null;
+        }
+        CustomData customData = stack.get(DataComponents.CUSTOM_DATA);
+        if (customData == null || customData.isEmpty()) {
+            Item item = stack.getItem();
+            Component cached = noCustomDataNameCache.get(item);
+            if (cached == NO_CUSTOM_NAME_SENTINEL) {
+                return null;
+            }
+            if (cached != null) {
+                return cached;
+            }
+            String rawName = resolveRawNameForItem(item);
+            Component built = (rawName != null && !rawName.isEmpty()) ? getCompiledNameComponent(rawName) : null;
+            if (noCustomDataNameCache.size() < 2048) {
+                noCustomDataNameCache.putIfAbsent(item, built != null ? built : NO_CUSTOM_NAME_SENTINEL);
+            }
+            return built;
         }
         String rawName = resolveRawNameForStack(stack);
         if (rawName == null || rawName.isEmpty()) {
@@ -702,24 +815,28 @@ public class CustomModelManager {
         return getCompiledNameComponent(rawName);
     }
 
+    private static String resolveRawNameForItem(Item item) {
+        Identifier id = BuiltInRegistries.ITEM.getKey(item);
+        if (id != null) {
+            String val = getCaseInsensitive(nameOverrides, nameOverridesLower, id.toString());
+            if (val != null) return val;
+            return getCaseInsensitive(nameOverrides, nameOverridesLower, id.getPath());
+        }
+        return null;
+    }
+
     private static String resolveRawNameForStack(ItemStack stack) {
         SkyblockData sbData = extractSkyblockData(stack);
         if (sbData != null && !sbData.uuid.isEmpty()) {
-            String val = getCaseInsensitive(nameOverrides, sbData.uuid);
+            String val = getCaseInsensitive(nameOverrides, nameOverridesLower, sbData.uuid);
             if (val != null) return val;
-            val = getCaseInsensitive(nameOverrides, "uuid:" + sbData.uuid);
+            val = getCaseInsensitive(nameOverrides, nameOverridesLower, "uuid:" + sbData.uuid);
             if (val != null) return val;
         }
         if (sbData != null && !sbData.id.isEmpty()) {
-            String val = getCaseInsensitive(nameOverrides, sbData.id);
+            String val = getCaseInsensitive(nameOverrides, nameOverridesLower, sbData.id);
             if (val != null) return val;
         }
-        Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
-        if (id != null) {
-            String val = getCaseInsensitive(nameOverrides, id.toString());
-            if (val != null) return val;
-            return getCaseInsensitive(nameOverrides, id.getPath());
-        }
-        return null;
+        return resolveRawNameForItem(stack.getItem());
     }
 }

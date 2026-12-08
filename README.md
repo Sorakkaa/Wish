@@ -1,12 +1,12 @@
 # Wish Mod 🌟
 
-[![Version](https://img.shields.io/badge/version-1.1.7-ff69b4?style=flat-square)](https://github.com/Sorakkaa/Wish/releases)
-[![Minecraft](https://img.shields.io/badge/minecraft-26.2-55ff55?style=flat-square)](https://fabricmc.net/)
-[![Loader](https://img.shields.io/badge/loader-Fabric%200.19.5-dbd0b4?style=flat-square)](https://fabricmc.net/)
+[![Version](https://img.shields.io/badge/version-1.1.8-ff69b4?style=flat-square)](https://github.com/Sorakkaa/Wish/releases)
+[![Minecraft](https://img.shields.io/badge/minecraft-26.3-55ff55?style=flat-square)](https://fabricmc.net/)
+[![Loader](https://img.shields.io/badge/loader-Fabric%200.20.1-dbd0b4?style=flat-square)](https://fabricmc.net/)
 [![Java](https://img.shields.io/badge/java-25%2B-orange?style=flat-square)](https://adoptium.net/)
 [![License](https://img.shields.io/badge/license-CC0--1.0-blue?style=flat-square)](LICENSE)
 
-A client-side **Fabric** mod for **Minecraft 26.2** bringing Hypixel Skyblock quality-of-life utilities, 3D weather & sky ambiance, synchronized in-world music lyrics, player cosmetics, and interactive chat triggers — all configurable in-game via `/wish`.
+A client-side **Fabric** mod for **Minecraft 26.3** bringing Hypixel Skyblock quality-of-life utilities, 3D weather & sky ambiance, synchronized in-world music lyrics, player cosmetics, and interactive chat triggers — all configurable in-game via `/wish`.
 
 ---
 
@@ -80,15 +80,15 @@ A client-side **Fabric** mod for **Minecraft 26.2** bringing Hypixel Skyblock qu
 ## 📥 Installation
 
 ### Requirements
-- **Minecraft** `26.2`
-- **Fabric Loader** `0.19.5` (or compatible `>= 0.19.3`)
-- **Fabric API** (`0.161.0+26.2`)
+- **Minecraft** `26.3`
+- **Fabric Loader** `0.20.1` (or compatible `>= 0.20.1`)
+- **Fabric API** (`0.169.0+26.3`)
 - **Java** `25` or newer
 
 ### Steps
-1. Download `wish-1.1.7.jar` from the [Releases](https://github.com/Sorakkaa/Wish/releases) page.
-2. Place `wish-1.1.7.jar` and **Fabric API** inside your `.minecraft/mods` folder.
-3. Launch Minecraft `26.2` with Fabric and run `/wish` in-game to customize everything.
+1. Download `wish-1.1.8.jar` from the [Releases](https://github.com/Sorakkaa/Wish/releases) page.
+2. Place `wish-1.1.8.jar` and **Fabric API** inside your `.minecraft/mods` folder.
+3. Launch Minecraft `26.3` with Fabric and run `/wish` in-game to customize everything.
 
 ---
 

@@ -10,7 +10,7 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -91,6 +91,8 @@ final class WordReplacerSectionController {
     private boolean sectionOpen = false;
     private String fromInput = "";
     private String toInput = "";
+    private int fromCursor = 0;
+    private int toCursor = 0;
     private boolean fromFocused = false;
     private boolean toFocused = false;
     private int editingRuleIndex = -1;
@@ -236,12 +238,12 @@ final class WordReplacerSectionController {
 
         renderInputField(
                 g, font, layout.fromX, layout.fieldY, layout.fromW, layout.fieldH,
-                fromInput, "From...", fromFocused, caretVisible, false, colAccent, colText, colTextDim
+                fromInput, fromCursor, "From...", fromFocused, caretVisible, false, colAccent, colText, colTextDim
         );
         g.text(font, "->", layout.fromX + layout.fromW + 3, cy + 10, colTextDim);
         renderInputField(
                 g, font, layout.toX, layout.fieldY, layout.toW, layout.fieldH,
-                toInput, "To (&b, &l...)", toFocused, caretVisible, true, colAccent, colText, colTextDim
+                toInput, toCursor, "To (&b, &l...)", toFocused, caretVisible, true, colAccent, colText, colTextDim
         );
 
         boolean hoverAction = isInside(mx, my, layout.actionX, layout.fieldY, layout.actionW, layout.fieldH, clipTop, clipBottom);
@@ -280,6 +282,7 @@ final class WordReplacerSectionController {
             int w,
             int h,
             String value,
+            int cursorPos,
             String placeholder,
             boolean focused,
             boolean caretVisible,
@@ -295,14 +298,38 @@ final class WordReplacerSectionController {
             g.text(font, display, x + 4, y + 6, colTextDim);
             return;
         }
+        int clampedCursor = Math.max(0, Math.min(cursorPos, value.length()));
         boolean showCaret = focused && caretVisible;
-        if (styledPreview) {
-            Component display = getCachedToInputPreview(font, value, showCaret, w - 8);
+        int maxTextW = Math.max(8, w - 8);
+        if (styledPreview && (!focused || clampedCursor == value.length())) {
+            Component display = getCachedToInputPreview(font, value, showCaret, maxTextW);
             g.text(font, display, x + 4, y + 6, colText);
             return;
         }
-        String display = tailFitText(font, showCaret ? value + "_" : value, w - 8);
-        g.text(font, display, x + 4, y + 6, colText);
+        int start = computeVisibleWindowStart(font, value, clampedCursor, maxTextW);
+        String visible = computeVisibleWindowSlice(font, value, start, maxTextW);
+        g.text(font, visible, x + 4, y + 6, colText);
+        if (showCaret) {
+            int relCursor = Math.max(0, Math.min(clampedCursor - start, visible.length()));
+            int caretX = x + 4 + font.width(visible.substring(0, relCursor));
+            g.fill(caretX, y + 4, caretX + 1, y + h - 4, 0xFFFFFFFF);
+        }
+    }
+
+    private static int computeVisibleWindowStart(Font font, String value, int cursor, int maxWidth) {
+        int start = 0;
+        while (start < cursor && font.width(value.substring(start, cursor)) > maxWidth - 2) {
+            start++;
+        }
+        return start;
+    }
+
+    private static String computeVisibleWindowSlice(Font font, String value, int start, int maxWidth) {
+        int end = value.length();
+        while (end > start && font.width(value.substring(start, end)) > maxWidth) {
+            end--;
+        }
+        return value.substring(start, end);
     }
 
     private int renderNoteCard(
@@ -524,7 +551,7 @@ final class WordReplacerSectionController {
         }
         syncEditingBounds();
         if (mx >= x && mx < x + w && my >= cy && my < cy + NOTE_BOX_H) {
-            if (button != 0) {
+            if (button != InputConstants.MOUSE_BUTTON_LEFT) {
                 return false;
             }
             if (onInteract != null) {
@@ -539,7 +566,7 @@ final class WordReplacerSectionController {
         ComposerLayout layout = computeComposerLayout(x, cy, w, isEditing);
 
         if (mx >= x && mx < x + w && my >= cy && my < cy + COMPOSER_BOX_H) {
-            if (button != 0) {
+            if (button != InputConstants.MOUSE_BUTTON_LEFT) {
                 return false;
             }
             if (onInteract != null) {
@@ -548,11 +575,13 @@ final class WordReplacerSectionController {
             if (mx >= layout.fromX && mx < layout.fromX + layout.fromW && my >= layout.fieldY && my < layout.fieldY + layout.fieldH) {
                 fromFocused = true;
                 toFocused = false;
+                fromCursor = fromInput.length();
                 return true;
             }
             if (mx >= layout.toX && mx < layout.toX + layout.toW && my >= layout.fieldY && my < layout.fieldY + layout.fieldH) {
                 fromFocused = false;
                 toFocused = true;
+                toCursor = toInput.length();
                 return true;
             }
             if (mx >= layout.actionX && mx < layout.actionX + layout.actionW && my >= layout.fieldY && my < layout.fieldY + layout.fieldH) {
@@ -574,7 +603,7 @@ final class WordReplacerSectionController {
 
     private boolean handleRuleListClick(double mx, double my, int button, int x, int cy, int w, Runnable onInteract) {
         List<ModConfig.WordReplacementRule> rules = WordReplacerManager.getRules();
-        if (rules.isEmpty() || button != 0) {
+        if (rules.isEmpty() || button != InputConstants.MOUSE_BUTTON_LEFT) {
             return false;
         }
         int delSize = 14;
@@ -616,6 +645,8 @@ final class WordReplacerSectionController {
         editingRuleIndex = index;
         fromInput = rule.from != null ? rule.from : "";
         toInput = rule.to != null ? rule.to : "";
+        fromCursor = fromInput.length();
+        toCursor = toInput.length();
         fromFocused = false;
         toFocused = true;
     }
@@ -632,6 +663,8 @@ final class WordReplacerSectionController {
         editingRuleIndex = -1;
         fromInput = "";
         toInput = "";
+        fromCursor = 0;
+        toCursor = 0;
     }
 
     private void syncEditingBounds() {
@@ -649,13 +682,17 @@ final class WordReplacerSectionController {
         }
         if (fromFocused) {
             if (fromInput.length() < WordReplacerManager.MAX_TERM_LENGTH) {
-                fromInput += chr;
+                int pos = Math.max(0, Math.min(fromCursor, fromInput.length()));
+                fromInput = fromInput.substring(0, pos) + chr + fromInput.substring(pos);
+                fromCursor = pos + 1;
             }
             return true;
         }
         if (toFocused) {
             if (toInput.length() < WordReplacerManager.MAX_REPLACEMENT_LENGTH) {
-                toInput += chr;
+                int pos = Math.max(0, Math.min(toCursor, toInput.length()));
+                toInput = toInput.substring(0, pos) + chr + toInput.substring(pos);
+                toCursor = pos + 1;
             }
             return true;
         }
@@ -664,7 +701,7 @@ final class WordReplacerSectionController {
 
     boolean handleKeyPressed(KeyEvent event, Minecraft mc) {
         if (!isInputFocused()) {
-            if (editingRuleIndex >= 0 && event.key() == GLFW.GLFW_KEY_ESCAPE) {
+            if (editingRuleIndex >= 0 && event.key() == InputConstants.KEY_ESCAPE) {
                 cancelEditing();
                 return true;
             }
@@ -679,30 +716,87 @@ final class WordReplacerSectionController {
             }
             return true;
         }
-        if (key == GLFW.GLFW_KEY_BACKSPACE) {
-            if (fromFocused && !fromInput.isEmpty()) {
-                fromInput = fromInput.substring(0, fromInput.length() - 1);
-            } else if (toFocused && !toInput.isEmpty()) {
-                toInput = toInput.substring(0, toInput.length() - 1);
+        if (key == InputConstants.KEY_LEFT) {
+            if (fromFocused) {
+                fromCursor = Math.max(0, Math.min(fromCursor, fromInput.length()) - 1);
+            } else if (toFocused) {
+                toCursor = Math.max(0, Math.min(toCursor, toInput.length()) - 1);
             }
             return true;
         }
-        if (key == GLFW.GLFW_KEY_TAB) {
+        if (key == InputConstants.KEY_RIGHT) {
+            if (fromFocused) {
+                fromCursor = Math.min(fromInput.length(), Math.max(0, fromCursor) + 1);
+            } else if (toFocused) {
+                toCursor = Math.min(toInput.length(), Math.max(0, toCursor) + 1);
+            }
+            return true;
+        }
+        if (key == InputConstants.KEY_HOME) {
+            if (fromFocused) {
+                fromCursor = 0;
+            } else if (toFocused) {
+                toCursor = 0;
+            }
+            return true;
+        }
+        if (key == InputConstants.KEY_END) {
+            if (fromFocused) {
+                fromCursor = fromInput.length();
+            } else if (toFocused) {
+                toCursor = toInput.length();
+            }
+            return true;
+        }
+        if (key == InputConstants.KEY_BACKSPACE) {
+            if (fromFocused && !fromInput.isEmpty()) {
+                int pos = Math.max(0, Math.min(fromCursor, fromInput.length()));
+                if (pos > 0) {
+                    fromInput = fromInput.substring(0, pos - 1) + fromInput.substring(pos);
+                    fromCursor = pos - 1;
+                }
+            } else if (toFocused && !toInput.isEmpty()) {
+                int pos = Math.max(0, Math.min(toCursor, toInput.length()));
+                if (pos > 0) {
+                    toInput = toInput.substring(0, pos - 1) + toInput.substring(pos);
+                    toCursor = pos - 1;
+                }
+            }
+            return true;
+        }
+        if (key == InputConstants.KEY_DELETE) {
+            if (fromFocused && !fromInput.isEmpty()) {
+                int pos = Math.max(0, Math.min(fromCursor, fromInput.length()));
+                if (pos < fromInput.length()) {
+                    fromInput = fromInput.substring(0, pos) + fromInput.substring(pos + 1);
+                }
+            } else if (toFocused && !toInput.isEmpty()) {
+                int pos = Math.max(0, Math.min(toCursor, toInput.length()));
+                if (pos < toInput.length()) {
+                    toInput = toInput.substring(0, pos) + toInput.substring(pos + 1);
+                }
+            }
+            return true;
+        }
+        if (key == InputConstants.KEY_TAB) {
             boolean wasFrom = fromFocused;
             fromFocused = !wasFrom;
             toFocused = wasFrom;
+            fromCursor = Math.max(0, Math.min(fromCursor, fromInput.length()));
+            toCursor = Math.max(0, Math.min(toCursor, toInput.length()));
             return true;
         }
-        if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+        if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
             if (fromFocused) {
                 fromFocused = false;
                 toFocused = true;
+                toCursor = toInput.length();
             } else {
                 submitRule();
             }
             return true;
         }
-        if (key == GLFW.GLFW_KEY_ESCAPE) {
+        if (key == InputConstants.KEY_ESCAPE) {
             if (editingRuleIndex >= 0) {
                 cancelEditing();
             }
@@ -719,12 +813,18 @@ final class WordReplacerSectionController {
         if (fromFocused) {
             int rem = WordReplacerManager.MAX_TERM_LENGTH - fromInput.length();
             if (rem > 0) {
-                fromInput += text.substring(0, Math.min(rem, text.length()));
+                String insert = text.substring(0, Math.min(rem, text.length()));
+                int pos = Math.max(0, Math.min(fromCursor, fromInput.length()));
+                fromInput = fromInput.substring(0, pos) + insert + fromInput.substring(pos);
+                fromCursor = pos + insert.length();
             }
         } else if (toFocused) {
             int rem = WordReplacerManager.MAX_REPLACEMENT_LENGTH - toInput.length();
             if (rem > 0) {
-                toInput += text.substring(0, Math.min(rem, text.length()));
+                String insert = text.substring(0, Math.min(rem, text.length()));
+                int pos = Math.max(0, Math.min(toCursor, toInput.length()));
+                toInput = toInput.substring(0, pos) + insert + toInput.substring(pos);
+                toCursor = pos + insert.length();
             }
         }
     }
@@ -740,6 +840,8 @@ final class WordReplacerSectionController {
         if (WordReplacerManager.addRule(fromInput, toInput)) {
             fromInput = "";
             toInput = "";
+            fromCursor = 0;
+            toCursor = 0;
             fromFocused = true;
             toFocused = false;
         }

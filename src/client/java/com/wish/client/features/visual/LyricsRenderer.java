@@ -523,9 +523,9 @@ public final class LyricsRenderer {
 
         poseStack.pushPose();
         poseStack.translate((float) relX, (float) relY, (float) relZ);
-        poseStack.mulPose(camState.orientation);
+        poseStack.rotate(camState.orientation);
         if (Math.abs(rollRad) > 0.001f) {
-            poseStack.mulPose(REUSABLE_ROLL_QUAT.rotationZ(rollRad));
+            poseStack.rotate(REUSABLE_ROLL_QUAT.rotationZ(rollRad));
         }
 
         poseStack.scale(worldScale, -worldScale, worldScale);

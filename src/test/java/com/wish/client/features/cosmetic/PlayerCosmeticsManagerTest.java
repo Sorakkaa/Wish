@@ -13,30 +13,82 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class PlayerCosmeticsManagerTest {
 
     @Test
-    void categoriesExposeTenNamedCosmeticsPlusNoneAndClampOutOfRangeIds() {
-        assertEquals(10, PlayerCosmeticsManager.COUNT_PER_CATEGORY);
-        assertEquals(10, PlayerCosmeticsManager.TRAIL_COUNT);
-        assertEquals(11, PlayerCosmeticsManager.WING_NAMES.size());
-        assertEquals(11, PlayerCosmeticsManager.HALO_NAMES.size());
-        assertEquals(11, PlayerCosmeticsManager.PARTICLE_NAMES.size());
-        assertEquals(11, PlayerCosmeticsManager.TRAIL_NAMES.size());
+    void categoriesExposeTwelveNamedCosmeticsPlusNoneAndClampOutOfRangeIds() {
+        assertEquals(12, PlayerCosmeticsManager.COUNT_PER_CATEGORY);
+        assertEquals(12, PlayerCosmeticsManager.TRAIL_COUNT);
+        assertEquals(13, PlayerCosmeticsManager.WING_NAMES.size());
+        assertEquals(13, PlayerCosmeticsManager.BACK_NAMES.size());
+        assertEquals(13, PlayerCosmeticsManager.HALO_NAMES.size());
+        assertEquals(13, PlayerCosmeticsManager.HAT_NAMES.size());
+        assertEquals(13, PlayerCosmeticsManager.PARTICLE_NAMES.size());
+        assertEquals(13, PlayerCosmeticsManager.TRAIL_NAMES.size());
 
         assertEquals("None", PlayerCosmeticsManager.getWingName(-3));
         assertEquals("Crimson Demon", PlayerCosmeticsManager.getWingName(1));
         assertEquals("Phoenix Flame", PlayerCosmeticsManager.getWingName(2));
-        assertEquals("Shadow Obsidian", PlayerCosmeticsManager.getWingName(99));
+        assertEquals("Shadow Obsidian", PlayerCosmeticsManager.getWingName(10));
+        assertEquals("Kafka Back", PlayerCosmeticsManager.getBackName(11));
+        assertEquals("Frieren Back", PlayerCosmeticsManager.getBackName(99));
 
         assertEquals("Crimson Horns", PlayerCosmeticsManager.getHaloName(1));
         assertEquals("Frost Diadem", PlayerCosmeticsManager.getHaloName(5));
         assertEquals("Shadow Eclipse", PlayerCosmeticsManager.getHaloName(10));
+        assertEquals("Kafka Hat", PlayerCosmeticsManager.getHatName(11));
+        assertEquals("Frieren Hat", PlayerCosmeticsManager.getHatName(12));
 
         assertEquals("Crimson Hearts", PlayerCosmeticsManager.getParticleName(1));
         assertEquals("Frost Crystals", PlayerCosmeticsManager.getParticleName(5));
         assertEquals("Shadow Orbs", PlayerCosmeticsManager.getParticleName(10));
+        assertEquals("Kafka Particles", PlayerCosmeticsManager.getParticleName(11));
+        assertEquals("Frieren Particles", PlayerCosmeticsManager.getParticleName(12));
 
         assertEquals("Crimson Claws", PlayerCosmeticsManager.TRAIL_NAMES.get(1));
         assertEquals("Sakura Paws", PlayerCosmeticsManager.TRAIL_NAMES.get(8));
         assertEquals("Shadow Crescents", PlayerCosmeticsManager.TRAIL_NAMES.get(10));
+        assertEquals("Kafka Trail", PlayerCosmeticsManager.TRAIL_NAMES.get(11));
+        assertEquals("Frieren Trail", PlayerCosmeticsManager.TRAIL_NAMES.get(12));
+
+        assertEquals(0xC93B76, PlayerCosmeticsManager.getParticleDefaultRgb(11));
+        assertEquals(0xC93B76, PlayerCosmeticsManager.getTrailDefaultRgb(11));
+        assertEquals(0x6EC6FF, PlayerCosmeticsManager.getParticleDefaultRgb(12));
+        assertEquals(0x6EC6FF, PlayerCosmeticsManager.getTrailDefaultRgb(12));
+        assertEquals(0.0f, PlayerCosmeticsManager.computeHaloFloatOffset(11, 25.0f), 1e-6f);
+        assertEquals(0.0f, PlayerCosmeticsManager.computeHaloFloatOffset(12, 25.0f), 1e-6f);
+        assertEquals(0.0f, PlayerCosmeticsManager.computeWingFlapAngleRad(11, 25.0f, 0.5f, false, false), 1e-6f);
+        assertEquals(0.0f, PlayerCosmeticsManager.computeWingFlapAngleRad(12, 25.0f, 0.5f, false, false), 1e-6f);
+    }
+
+    @Test
+    void silkThreadEnvelopeAppearsHoldsAndDisappearsCleanly() {
+        assertEquals(0.0f, PlayerCosmeticsManager.computeSilkThreadEnvelope(0.0f), 1e-5f);
+        assertEquals(0.0f, PlayerCosmeticsManager.computeSilkThreadEnvelope(0.05f), 1e-5f);
+        float rising = PlayerCosmeticsManager.computeSilkThreadEnvelope(0.15f);
+        assertTrue(rising > 0.2f && rising < 0.8f);
+        assertEquals(1.0f, PlayerCosmeticsManager.computeSilkThreadEnvelope(0.45f), 1e-5f);
+        float falling = PlayerCosmeticsManager.computeSilkThreadEnvelope(0.79f);
+        assertTrue(falling > 0.2f && falling < 0.8f);
+        assertEquals(0.0f, PlayerCosmeticsManager.computeSilkThreadEnvelope(0.95f), 1e-5f);
+    }
+
+    @Test
+    void spiderEmblemTextureHasTransparentBackgroundVisibleRingsAndSpiderCenter() {
+        assertEquals(256, CosmeticSpiderEmblemMath.TEXTURE_SIZE);
+
+        assertEquals(0, CosmeticSpiderEmblemMath.samplePixelAbgr(4, 4) >>> 24);
+        assertEquals(0, CosmeticSpiderEmblemMath.samplePixelAbgr(250, 250) >>> 24);
+
+        int emptyGap = CosmeticSpiderEmblemMath.sampleNormalizedArgb(0.0f, -0.78f);
+        assertEquals(0, emptyGap >>> 24, "Interior between outer ring and spider should be transparent");
+
+        int outerRing = CosmeticSpiderEmblemMath.sampleNormalizedArgb(0.0f, -0.895f);
+        assertTrue((outerRing >>> 24) > 220, "Outer ring must be visible");
+        int ringR = (outerRing >>> 16) & 0xFF;
+        int ringG = (outerRing >>> 8) & 0xFF;
+        int ringB = outerRing & 0xFF;
+        assertTrue(ringR > ringG + 40 && ringB > ringG + 20, "Outer ring must be rose-pink");
+
+        int spiderCenter = CosmeticSpiderEmblemMath.sampleNormalizedArgb(0.0f, 0.02f);
+        assertTrue((spiderCenter >>> 24) > 220, "Spider crossing must be visible");
     }
 
     @Test

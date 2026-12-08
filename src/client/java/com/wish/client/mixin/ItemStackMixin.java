@@ -16,7 +16,7 @@ public class ItemStackMixin {
 
     @Unique
     private Component wish$resolveCustomHoverName() {
-        if (CustomModelManager.bypassReplacement) {
+        if (!CustomModelManager.hasActiveNameOverrides()) {
             return null;
         }
         Minecraft mc = Minecraft.getInstance();

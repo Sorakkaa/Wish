@@ -6,9 +6,6 @@ import com.wish.client.util.ChatUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.PlayerInfo;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -20,9 +17,6 @@ public final class FunChatCommands {
     private static final Pattern USERNAME_PATTERN = Pattern.compile("^[a-zA-Z0-9_]{2,16}$");
     private static final Pattern WHITESPACE_PATTERN = Pattern.compile("\\s+");
     private static volatile long lastCommandTime = 0;
-    private static volatile String cachedSpoofKey = "";
-    private static volatile Pattern cachedFullSpoofPattern = null;
-    private static volatile List<Pattern> cachedWordSpoofPatterns = Collections.emptyList();
 
     private FunChatCommands() {}
 
@@ -69,11 +63,7 @@ public final class FunChatCommands {
 
         Minecraft mc = Minecraft.getInstance();
         String myName = (mc != null && mc.player != null) ? mc.player.getScoreboardName() : "Me";
-        String spoof = (ModConfig.INSTANCE.spoofedName != null) ? ModConfig.INSTANCE.spoofedName.trim() : "";
-
-        if (!spoof.isEmpty() && !spoof.equalsIgnoreCase(myName)) {
-            text = replaceSpoofedName(text, spoof, myName);
-        }
+        text = ChatUtils.replaceSpoofedName(text, myName);
 
         String lower = text.replace('\u00A0', ' ').toLowerCase().trim();
         String explicitTarget = null;
@@ -172,30 +162,5 @@ public final class FunChatCommands {
                 WishClient.sendServerChatMessage("/ac ", finalMsg);
             }
         });
-    }
-
-    private static String replaceSpoofedName(String text, String spoof, String myName) {
-        if (!spoof.equals(cachedSpoofKey)) {
-            cachedFullSpoofPattern = Pattern.compile("(?i)" + Pattern.quote(spoof));
-            String[] words = WHITESPACE_PATTERN.split(spoof);
-            if (words.length > 1) {
-                List<Pattern> wordPatterns = new ArrayList<>();
-                for (String w : words) {
-                    if (w.length() >= 3) {
-                        wordPatterns.add(Pattern.compile("(?i)\\b" + Pattern.quote(w) + "\\b"));
-                    }
-                }
-                cachedWordSpoofPatterns = List.copyOf(wordPatterns);
-            } else {
-                cachedWordSpoofPatterns = Collections.emptyList();
-            }
-            cachedSpoofKey = spoof;
-        }
-        String quotedReplacement = java.util.regex.Matcher.quoteReplacement(myName);
-        String result = cachedFullSpoofPattern != null ? cachedFullSpoofPattern.matcher(text).replaceAll(quotedReplacement) : text;
-        for (Pattern wp : cachedWordSpoofPatterns) {
-            result = wp.matcher(result).replaceAll(quotedReplacement);
-        }
-        return result;
     }
 }

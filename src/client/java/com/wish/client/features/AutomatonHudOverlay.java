@@ -1,5 +1,6 @@
 package com.wish.client.features;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.wish.client.config.ModConfig;
 import com.wish.client.gui.GuiAnchor;
 import net.minecraft.client.Minecraft;
@@ -162,7 +163,7 @@ public final class AutomatonHudOverlay {
         if (!ModConfig.INSTANCE.enableMiningAutomaton || !ModConfig.INSTANCE.enableAutomatonTracker) {
             return false;
         }
-        if (button != 0) return false;
+        if (button != InputConstants.MOUSE_BUTTON_LEFT) return false;
 
         var auto = HudStateContainer.getAutomatonSnapshot();
         if (!auto.isVisible()) return false;

@@ -133,7 +133,7 @@ class CustomPlayerManagerTest {
         CustomPlayerManager.CustomPlayerData mergedRemote = CustomPlayerManager.getPlayer(remoteUuid, "SyncedFriend");
         assertNotNull(mergedRemote);
         assertFalse(mergedRemote.badge(), "Sync payload must never grant repository badges");
-        assertEquals(10, mergedRemote.wingId(), "Out-of-range wing ID must be clamped to 10");
+        assertEquals(12, mergedRemote.wingId(), "Out-of-range wing ID must be clamped to 12");
         assertEquals(8, mergedRemote.haloId());
         assertEquals(10, mergedRemote.particleId());
         assertEquals("#112233", mergedRemote.cosmeticColor());

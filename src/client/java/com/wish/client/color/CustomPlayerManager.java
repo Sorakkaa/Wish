@@ -64,7 +64,9 @@ public final class CustomPlayerManager {
             int haloId,
             int particleId,
             String cosmeticColor,
-            String spoofedName
+            String spoofedName,
+            String remoteBackId,
+            String remoteHatId
     ) {
         public CustomPlayerData(
                 UUID uuid,
@@ -78,7 +80,7 @@ public final class CustomPlayerManager {
                 float scaleZ,
                 float spinSpeedY
         ) {
-            this(uuid, color, font, animSpeed, badge, badgeIcon, scaleX, scaleY, scaleZ, spinSpeedY, 0, 0, 0, null, "");
+            this(uuid, color, font, animSpeed, badge, badgeIcon, scaleX, scaleY, scaleZ, spinSpeedY, 0, 0, 0, null, "", "", "");
         }
 
         public CustomPlayerData(
@@ -98,7 +100,28 @@ public final class CustomPlayerManager {
                 String cosmeticColor
         ) {
             this(uuid, color, font, animSpeed, badge, badgeIcon, scaleX, scaleY, scaleZ, spinSpeedY,
-                    wingId, haloId, particleId, cosmeticColor, "");
+                    wingId, haloId, particleId, cosmeticColor, "", "", "");
+        }
+
+        public CustomPlayerData(
+                UUID uuid,
+                String color,
+                int font,
+                double animSpeed,
+                boolean badge,
+                String badgeIcon,
+                float scaleX,
+                float scaleY,
+                float scaleZ,
+                float spinSpeedY,
+                int wingId,
+                int haloId,
+                int particleId,
+                String cosmeticColor,
+                String spoofedName
+        ) {
+            this(uuid, color, font, animSpeed, badge, badgeIcon, scaleX, scaleY, scaleZ, spinSpeedY,
+                    wingId, haloId, particleId, cosmeticColor, spoofedName, "", "");
         }
     }
 
@@ -116,7 +139,9 @@ public final class CustomPlayerManager {
             Float scaleX,
             Float scaleY,
             Float scaleZ,
-            Float spinSpeedY
+            Float spinSpeedY,
+            String remoteBackId,
+            String remoteHatId
     ) {
         public SyncedCosmeticRecord(
                 UUID uuid,
@@ -127,7 +152,27 @@ public final class CustomPlayerManager {
                 String cosmeticColor
         ) {
             this(uuid, username, wingId, haloId, particleId, cosmeticColor,
-                    null, null, null, null, null, null, null, null);
+                    null, null, null, null, null, null, null, null, "", "");
+        }
+
+        public SyncedCosmeticRecord(
+                UUID uuid,
+                String username,
+                int wingId,
+                int haloId,
+                int particleId,
+                String cosmeticColor,
+                String color,
+                Integer font,
+                Double animSpeed,
+                String spoofedName,
+                Float scaleX,
+                Float scaleY,
+                Float scaleZ,
+                Float spinSpeedY
+        ) {
+            this(uuid, username, wingId, haloId, particleId, cosmeticColor,
+                    color, font, animSpeed, spoofedName, scaleX, scaleY, scaleZ, spinSpeedY, "", "");
         }
     }
 
@@ -143,7 +188,9 @@ public final class CustomPlayerManager {
             Float scaleX,
             Float scaleY,
             Float scaleZ,
-            Float spinSpeedY
+            Float spinSpeedY,
+            String remoteBackId,
+            String remoteHatId
     ) {
     }
 
@@ -345,16 +392,19 @@ public final class CustomPlayerManager {
         float scaleY = clampFloat(getFloat(obj, "scaleY", 1.0f), -5.0f, 5.0f);
         float scaleZ = clampFloat(getFloat(obj, "scaleZ", 1.0f), -5.0f, 5.0f);
         float spinSpeedY = clampFloat(getFloat(obj, "spinSpeedY", 0.0f), -20.0f, 20.0f);
-        int wingId = PlayerCosmeticsManager.clampId(getInt(obj, "wing", 0));
-        int haloId = PlayerCosmeticsManager.clampId(getInt(obj, "halo", 0));
+        int wingId = PlayerCosmeticsManager.clampId(obj.has("wing") ? getInt(obj, "wing", 0) : getInt(obj, "back", 0));
+        int haloId = PlayerCosmeticsManager.clampId(obj.has("halo") ? getInt(obj, "halo", 0) : getInt(obj, "hat", 0));
         int particleId = PlayerCosmeticsManager.clampId(getInt(obj, "particle", 0));
         int parsedCosRgb = ColorUtils.parseHexRgb(getString(obj, "cosmeticColor", null), -1);
         String cosmeticColor = parsedCosRgb >= 0 ? ColorUtils.formatHexRgb(parsedCosRgb) : null;
         String spoofedName = sanitizeSyncedSpoofedName(getString(obj, "spoofedName", ""));
+        String remoteBackId = com.wish.client.features.cosmetic.remote.RemoteCosmeticDefinition.sanitizeId(getString(obj, "remoteBack", ""));
+        String remoteHatId = com.wish.client.features.cosmetic.remote.RemoteCosmeticDefinition.sanitizeId(getString(obj, "remoteHat", ""));
 
         return new CustomPlayerData(
                 uuid, color, font, animSpeed, badge, badgeIcon, scaleX, scaleY, scaleZ, spinSpeedY,
-                wingId, haloId, particleId, cosmeticColor, spoofedName != null ? spoofedName : ""
+                wingId, haloId, particleId, cosmeticColor, spoofedName != null ? spoofedName : "",
+                remoteBackId, remoteHatId
         );
     }
 
@@ -398,9 +448,12 @@ public final class CustomPlayerManager {
                         synced.haloId(),
                         synced.particleId(),
                         synced.cosmeticColor(),
-                        synced.spoofedName() != null ? synced.spoofedName() : base.spoofedName()
+                        synced.spoofedName() != null ? synced.spoofedName() : base.spoofedName(),
+                        synced.remoteBackId(),
+                        synced.remoteHatId()
                 ));
             } else if (synced.wingId() > 0 || synced.haloId() > 0 || synced.particleId() > 0
+                    || !synced.remoteBackId().isEmpty() || !synced.remoteHatId().isEmpty()
                     || hasActiveProfileOverrides(synced)) {
                 merged.put(uuid, new CustomPlayerData(
                         uuid,
@@ -417,7 +470,9 @@ public final class CustomPlayerManager {
                         synced.haloId(),
                         synced.particleId(),
                         synced.cosmeticColor(),
-                        synced.spoofedName() != null ? synced.spoofedName() : ""
+                        synced.spoofedName() != null ? synced.spoofedName() : "",
+                        synced.remoteBackId(),
+                        synced.remoteHatId()
                 ));
             }
         }
@@ -487,12 +542,17 @@ public final class CustomPlayerManager {
                     ? clampFloat(rec.spinSpeedY(), -20.0f, 20.0f)
                     : null;
 
+            String cleanRemoteBack = com.wish.client.features.cosmetic.remote.RemoteCosmeticDefinition.sanitizeId(rec.remoteBackId());
+            String cleanRemoteHat = com.wish.client.features.cosmetic.remote.RemoteCosmeticDefinition.sanitizeId(rec.remoteHatId());
+
             SyncedCosmeticState nextState = new SyncedCosmeticState(
                     w, h, p, cleanColor,
                     cleanNameColor, cleanFont, cleanAnimSpeed, cleanSpoof,
-                    cleanScaleX, cleanScaleY, cleanScaleZ, cleanSpinSpeedY
+                    cleanScaleX, cleanScaleY, cleanScaleZ, cleanSpinSpeedY,
+                    cleanRemoteBack, cleanRemoteHat
             );
             if (w == 0 && h == 0 && p == 0
+                    && cleanRemoteBack.isEmpty() && cleanRemoteHat.isEmpty()
                     && !hasActiveProfileOverrides(nextState)
                     && !repoPlayers.containsKey(rec.uuid())) {
                 if (syncedCosmeticsByUuid.remove(rec.uuid()) != null) {

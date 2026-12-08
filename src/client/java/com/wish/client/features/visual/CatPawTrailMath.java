@@ -92,6 +92,25 @@ public final class CatPawTrailMath {
         return fadeIn * fadeOut;
     }
 
+    public static float computeUpwardBoltGrowth(float ageSec) {
+        if (ageSec <= 0.0f) {
+            return 0.0f;
+        }
+        float t = clamp01(ageSec / 0.42f);
+        return 1.0f - (1.0f - t) * (1.0f - t);
+    }
+
+    public static float computeUpwardBoltAlpha(float ageSec, float boltLifeSec) {
+        if (ageSec < 0.0f || boltLifeSec <= 0.0f || ageSec >= boltLifeSec) {
+            return 0.0f;
+        }
+        float fadeIn = clamp01(ageSec / 0.14f);
+        float t = clamp01(ageSec / boltLifeSec);
+        float fadeOut = t < 0.45f ? 1.0f : (float) Math.pow(1.0f - (t - 0.45f) / 0.55f, 1.40f);
+        float crackle = 0.90f + 0.10f * (float) Math.sin(ageSec * 14.0f);
+        return clamp01(fadeIn * fadeOut * crackle);
+    }
+
     public static float pawSignedDistance(float nx, float ny) {
         float dMain = mainPadSignedDistance(nx, ny);
         float dToeOuterLeft = sdRotatedEllipse(nx, ny, -0.45f, -0.30f, 0.120f, 0.146f, COS_28_DEG, -SIN_28_DEG);
@@ -174,6 +193,7 @@ public final class CatPawTrailMath {
                 case 12 -> sampleVoidSpiralAlpha(nx, ny);
                 case 13 -> sampleWingPrintAlpha(nx, ny);
                 case 14 -> sampleCrescentPrintAlpha(nx, ny);
+                case 15 -> sampleLightningBeamCapsuleAlpha(nx, ny);
                 default -> 0.0f;
             };
             int alphaByte = Math.max(0, Math.min(255, Math.round(clamp01(alpha * borderFade) * 255.0f)));
@@ -468,6 +488,13 @@ public final class CatPawTrailMath {
         float crescent = smoothstep(0.70f, 0.60f, dOuter) * smoothstep(0.40f, 0.50f, dInner);
         float star = smoothstep(0.18f, 0.03f, (float) Math.hypot(nx - 0.28f, ny + 0.10f));
         return clamp01(Math.max(crescent, star));
+    }
+
+    private static float sampleLightningBeamCapsuleAlpha(float nx, float ny) {
+        float d = segmentDist(nx, ny, 0.0f, -0.74f, 0.0f, 0.74f);
+        float core = smoothstep(0.24f, 0.06f, d);
+        float glow = (float) Math.exp(-(d * d) / (2.0f * 0.24f * 0.24f)) * 0.74f;
+        return clamp01(Math.max(core, glow));
     }
 
     private static float segmentDist(float px, float py, float ax, float ay, float bx, float by) {

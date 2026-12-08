@@ -341,6 +341,85 @@ class NameColorManagerTest {
         assertTrue(overrideLeaf.getStyle().isBold());
     }
 
+    @Test
+    void colorizeCacheReusesStaticResultsPreservesIdentityAndInvalidatesOnConfigChange() {
+        UUID localUuid = UUID.fromString("88888888-9999-aaaa-bbbb-cccccccccccc");
+        NameColorManager.setTestLocalPlayer(localUuid, "MainAcct");
+        ModConfig.INSTANCE.cosmeticVisibility = 0;
+        ModConfig.INSTANCE.enableNameColor = true;
+        ModConfig.INSTANCE.pseudoAnimation = 0;
+        ModConfig.INSTANCE.customHexColor = "#FF55AA";
+        ModConfig.INSTANCE.pseudoFont = 0;
+        ModConfig.INSTANCE.spoofedName = "";
+
+        Component mobTagA = Component.literal("[Lv100] Voidgloom Seraph 210M/210M");
+        Component mobTagB = Component.literal("[Lv100] Voidgloom Seraph 210M/210M");
+        assertSame(mobTagA, NameColorManager.colorizeText(mobTagA));
+        assertSame(mobTagA, NameColorManager.colorizeText(mobTagA));
+        assertSame(mobTagB, NameColorManager.colorizeText(mobTagB), "Unchanged input should preserve caller's reference identity");
+
+        Component playerTag1 = Component.literal("[MVP+] MainAcct");
+        Component playerTag2 = Component.literal("[MVP+] MainAcct");
+        Component colored1 = NameColorManager.colorizeText(playerTag1);
+        Component colored2 = NameColorManager.colorizeText(playerTag2);
+        assertSame(colored1, colored2, "Structurally identical static player tag should hit L2 cache");
+
+        ModConfig.INSTANCE.customHexColor = "#00FFAA";
+        Component coloredAfterChange = NameColorManager.colorizeText(Component.literal("[MVP+] MainAcct"));
+        Component leafAfter = findLeafContaining(coloredAfterChange, "MainAcct");
+        assertNotNull(leafAfter);
+        assertEquals(0x00FFAA, leafAfter.getStyle().getColor().getValue());
+    }
+
+    @Test
+    void colorizeCacheDoesNotFreezeTimeAnimatedColorsOrLeakAcrossContexts() {
+        UUID uuid = UUID.fromString("99999999-aaaa-bbbb-cccc-dddddddddddd");
+        CustomPlayerManager.CustomPlayerData chromaPlayer = new CustomPlayerManager.CustomPlayerData(
+                uuid, "CHROMA", 0, 1.0, true, "\uE001", 1.0f, 1.0f, 1.0f, 0.0f
+        );
+        CustomPlayerManager.setTestState(Map.of(uuid, chromaPlayer), Map.of(uuid, "ChromaHero"));
+
+        Component input = Component.literal("ChromaHero");
+        Component first = NameColorManager.colorizeText(input);
+        Component guiFirst = NameColorManager.colorizeGuiText(input);
+        assertTrue(first.getString().contains("\uE001"));
+        assertFalse(guiFirst.getString().contains("\uE001"), "GUI context must remain isolated from entity nametag badge context");
+
+        long startMs = System.currentTimeMillis();
+        while (System.currentTimeMillis() - startMs < 20L) {
+            Thread.onSpinWait();
+        }
+        Component second = NameColorManager.colorizeText(Component.literal("ChromaHero"));
+        assertNotEquals(first, second, "Time-animated CHROMA nametags must continue advancing across frames");
+    }
+
+    @Test
+    void colorizeCacheRespectsWordReplacerGuiBypass() {
+        UUID localUuid = UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+        NameColorManager.setTestLocalPlayer(localUuid, "Sorakkaa");
+        ModConfig.INSTANCE.cosmeticVisibility = 0;
+        ModConfig.INSTANCE.enableNameColor = true;
+        ModConfig.INSTANCE.pseudoAnimation = 0;
+        ModConfig.INSTANCE.customHexColor = "#FF55AA";
+        ModConfig.INSTANCE.enableWordReplacer = true;
+        ModConfig.INSTANCE.wordReplacements = new CopyOnWriteArrayList<>(List.of(
+                new ModConfig.WordReplacementRule("Hello", "World", true)
+        ));
+        WordReplacerManager.invalidateCache();
+
+        Component raw = Component.literal("Hello Sorakkaa");
+        Component replaced = NameColorManager.colorizeGuiText(raw);
+        assertEquals("World Sorakkaa", replaced.getString());
+
+        WordReplacerManager.beginGuiBypass();
+        try {
+            Component bypassed = NameColorManager.colorizeGuiText(raw);
+            assertEquals("Hello Sorakkaa", bypassed.getString());
+        } finally {
+            WordReplacerManager.endGuiBypass();
+        }
+    }
+
     private static int countOccurrences(String text, String needle) {
         int count = 0;
         int index = 0;

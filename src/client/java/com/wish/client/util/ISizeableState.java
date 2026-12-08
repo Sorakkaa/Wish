@@ -34,4 +34,10 @@ public interface ISizeableState {
 
     boolean wish$hasCustomCosmeticColor();
     void wish$setHasCustomCosmeticColor(boolean customColor);
+
+    String wish$getRemoteBackId();
+    void wish$setRemoteBackId(String remoteBackId);
+
+    String wish$getRemoteHatId();
+    void wish$setRemoteHatId(String remoteHatId);
 }

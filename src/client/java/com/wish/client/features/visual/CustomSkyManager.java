@@ -1,41 +1,43 @@
 package com.wish.client.features.visual;
 
-import com.mojang.blaze3d.GpuFormat;
-import com.mojang.blaze3d.PrimitiveTopology;
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.GpuDevice;
-import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.AddressMode;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.GpuSampler;
-import com.mojang.blaze3d.textures.GpuTexture;
-import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.textures.AddressMode;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import com.wish.client.config.ModConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.resources.Identifier;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
+import org.joml.Vector3fc;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.function.Supplier;
 
 public final class CustomSkyManager {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("Wish-CustomSky");
     private static final Identifier CUSTOM_SKY_TEX_ID = Identifier.fromNamespaceAndPath("wish", "custom_sky");
+    private static final Supplier<String> SKY_PASS_NAME = () -> "Wish Custom Sky";
     private static final Matrix4f REUSABLE_MV = new Matrix4f();
     private static final int MAX_MIP_LEVELS = 6;
     private static final int SKY_TEX_W = 1536;
@@ -59,17 +61,39 @@ public final class CustomSkyManager {
         int sampleAbgr(int x, int y, double nx, double ny, double nz);
     }
 
+    private record SkyRenderResources(
+            int mode,
+            CustomSkyGpuTexture texture,
+            GpuTextureView textureView,
+            GpuSampler sampler,
+            GpuBuffer vertexBuffer,
+            GpuBufferSlice vertexSlice,
+            int indexCount,
+            RenderSystem.AutoStorageIndexBuffer indexBufferObj
+    ) {}
+
     private static CustomSkyGpuTexture skyTexture = null;
     private static GpuSampler highQualitySampler = null;
     private static GpuBuffer skyDomeBuffer = null;
     private static int skyDomeQuadCount = 0;
     private static int loadedSkyMode = -1;
+    private static volatile SkyRenderResources activeResources = null;
 
     private CustomSkyManager() {}
 
     public static String getModeName(int mode) {
         if (mode < 0 || mode >= MODE_NAMES.length) return MODE_NAMES[0];
         return MODE_NAMES[mode];
+    }
+
+    private static final Vector3f REUSABLE_SKY_COLOR = new Vector3f();
+
+    public static Vector3fc getSkyColorVec() {
+        int argb = getSkyColor();
+        float r = ((argb >> 16) & 0xFF) / 255.0f;
+        float g = ((argb >> 8) & 0xFF) / 255.0f;
+        float b = (argb & 0xFF) / 255.0f;
+        return REUSABLE_SKY_COLOR.set(r, g, b);
     }
 
     public static int getSkyColor() {
@@ -91,6 +115,7 @@ public final class CustomSkyManager {
     }
 
     private static void closeResources() {
+        activeResources = null;
         if (skyTexture != null) {
             skyTexture.close();
             skyTexture = null;
@@ -102,12 +127,13 @@ public final class CustomSkyManager {
         skyDomeQuadCount = 0;
     }
 
-    private static synchronized boolean ensureProceduralSkyLoaded(int skyMode) {
+    private static synchronized SkyRenderResources ensureProceduralSkyLoaded(int skyMode) {
         if (skyMode <= 0 || skyMode >= MODE_NAMES.length) {
-            return false;
+            return null;
         }
-        if (loadedSkyMode == skyMode && skyTexture != null && skyDomeBuffer != null && skyDomeQuadCount > 0) {
-            return true;
+        SkyRenderResources current = activeResources;
+        if (current != null && current.mode() == skyMode) {
+            return current;
         }
         NativeImage generated = null;
         try {
@@ -129,7 +155,7 @@ public final class CustomSkyManager {
                 default -> null;
             };
             if (sampler == null) {
-                return false;
+                return null;
             }
 
             generated = generateEquirectangularPanorama(SKY_TEX_W, SKY_TEX_H, sampler);
@@ -141,15 +167,30 @@ public final class CustomSkyManager {
 
             skyDomeBuffer = buildSphereBuffer("Wish Procedural Sky Sphere", 64, 32, 100.0f);
             skyDomeQuadCount = (skyDomeBuffer != null) ? (64 * 32) : 0;
+            if (skyDomeBuffer == null || skyDomeQuadCount <= 0) {
+                return null;
+            }
 
             loadedSkyMode = skyMode;
-            return skyDomeBuffer != null && skyDomeQuadCount > 0;
+            GpuSampler activeSampler = (highQualitySampler != null) ? highQualitySampler : skyTexture.getSampler();
+            SkyRenderResources rebuilt = new SkyRenderResources(
+                    skyMode,
+                    skyTexture,
+                    skyTexture.getTextureView(),
+                    activeSampler,
+                    skyDomeBuffer,
+                    skyDomeBuffer.slice(),
+                    skyDomeQuadCount * 6,
+                    RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS)
+            );
+            activeResources = rebuilt;
+            return rebuilt;
         } catch (Exception e) {
             if (generated != null) {
                 generated.close();
             }
             LOGGER.error("[Wish] Failed to generate procedural sky mode {}", skyMode, e);
-            return false;
+            return null;
         }
     }
 
@@ -526,42 +567,54 @@ public final class CustomSkyManager {
         }
     }
 
-    public static boolean renderCustomSky(RenderTarget renderTarget) {
-        int mode = ModConfig.INSTANCE.customSkyMode;
-        if (!ensureProceduralSkyLoaded(mode)) {
+    public static void prepareCustomSky() {
+        ModConfig cfg = ModConfig.INSTANCE;
+        if (cfg == null || !cfg.enableCustomSky) {
+            return;
+        }
+        int mode = cfg.customSkyMode;
+        if (mode <= 0 || mode >= MODE_NAMES.length) {
+            return;
+        }
+        SkyRenderResources res = activeResources;
+        if (res == null || res.mode() != mode) {
+            res = ensureProceduralSkyLoaded(mode);
+        }
+        if (res != null) {
+            res.indexBufferObj().getBuffer(res.indexCount());
+        }
+    }
+
+    public static boolean renderCustomSky(RenderPass pass) {
+        ModConfig cfg = ModConfig.INSTANCE;
+        if (pass == null || cfg == null || !cfg.enableCustomSky) {
+            return false;
+        }
+        int mode = cfg.customSkyMode;
+        if (mode <= 0 || mode >= MODE_NAMES.length) {
+            return false;
+        }
+        SkyRenderResources res = activeResources;
+        if (res == null || res.mode() != mode) {
             return false;
         }
         try {
-            GpuTextureView colorView = renderTarget.getColorTextureView();
-            GpuTextureView depthView = renderTarget.getDepthTextureView();
-
-            Matrix4f mv = REUSABLE_MV.set(RenderSystem.getModelViewMatrixCopy());
-            if (ModConfig.INSTANCE.customSkyRotate) {
+            Matrix4f mv = REUSABLE_MV.set(RenderSystem.getModelViewStack());
+            if (cfg.customSkyRotate) {
                 double angle = ((System.currentTimeMillis() % 600000L) / 600000.0) * (Math.PI * 2.0);
                 mv.rotateY((float) angle);
             }
             GpuBufferSlice transformSlice = RenderSystem.getDynamicUniforms().writeTransform(mv);
-            var indexBufferObj = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
-            GpuSampler sampler = (highQualitySampler != null) ? highQualitySampler : skyTexture.getSampler();
+            GpuBuffer idxBuf = res.indexBufferObj().getBuffer(res.indexCount());
 
-            int idxCount = skyDomeQuadCount * 6;
-            GpuBuffer idxBuf = indexBufferObj.getBuffer(idxCount);
-
-            try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                    () -> "Wish Custom Sky",
-                    colorView,
-                    Optional.empty(),
-                    depthView,
-                    OptionalDouble.empty()
-            )) {
-                pass.setPipeline(RenderPipelines.END_SKY);
-                RenderSystem.bindDefaultUniforms(pass);
-                pass.setUniform("DynamicTransforms", transformSlice);
-                pass.bindTexture("Sampler0", skyTexture.getTextureView(), sampler);
-                pass.setVertexBuffer(0, skyDomeBuffer.slice());
-                pass.setIndexBuffer(idxBuf, indexBufferObj.type());
-                pass.drawIndexed(idxCount, 1, 0, 0, 0);
-            }
+            pass.pushDebugGroup(SKY_PASS_NAME);
+            pass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.END_SKY));
+            pass.setUniform("DynamicTransforms", transformSlice);
+            pass.setUniform("Sampler0", res.textureView(), res.sampler());
+            pass.setVertexBuffer(0, res.vertexSlice());
+            pass.setIndexBuffer(idxBuf, res.indexBufferObj().type());
+            pass.drawIndexed(res.indexCount(), 1, 0, 0, 0);
+            pass.popDebugGroup();
             return true;
         } catch (Exception e) {
             LOGGER.error("[Wish] Error rendering procedural sky", e);

@@ -81,6 +81,11 @@ class CosmeticPreviewRendererTest {
         }
 
         @Override
+        public VertexConsumer setUv3(float u, float v) {
+            return this;
+        }
+
+        @Override
         public VertexConsumer setLineWidth(float width) {
             return this;
         }
@@ -96,7 +101,7 @@ class CosmeticPreviewRendererTest {
     }
 
     @Test
-    void allThirtyCosmeticsRenderVisibleNonEmptyGeometryAndGeneratePreviewSheets() throws IOException {
+    void allThirtyThreeCosmeticsRenderVisibleNonEmptyGeometryAndGeneratePreviewSheets() throws IOException {
         int[] atlasAbgr = new int[CosmeticAtlasMath.ATLAS_WIDTH * CosmeticAtlasMath.ATLAS_HEIGHT];
         for (int y = 0; y < CosmeticAtlasMath.ATLAS_HEIGHT; y++) {
             for (int x = 0; x < CosmeticAtlasMath.ATLAS_WIDTH; x++) {
@@ -109,32 +114,47 @@ class CosmeticPreviewRendererTest {
                 wingAtlasAbgr[y * CosmeticWingAtlasMath.ATLAS_WIDTH + x] = CosmeticWingAtlasMath.sampleWingAtlasAbgr(x, y);
             }
         }
+        int[] spiderEmblemAbgr = new int[CosmeticSpiderEmblemMath.TEXTURE_SIZE * CosmeticSpiderEmblemMath.TEXTURE_SIZE];
+        BufferedImage spiderTexPreview = new BufferedImage(
+                CosmeticSpiderEmblemMath.TEXTURE_SIZE, CosmeticSpiderEmblemMath.TEXTURE_SIZE, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < CosmeticSpiderEmblemMath.TEXTURE_SIZE; y++) {
+            for (int x = 0; x < CosmeticSpiderEmblemMath.TEXTURE_SIZE; x++) {
+                int abgr = CosmeticSpiderEmblemMath.samplePixelAbgr(x, y);
+                spiderEmblemAbgr[y * CosmeticSpiderEmblemMath.TEXTURE_SIZE + x] = abgr;
+                int a = (abgr >>> 24) & 0xFF;
+                int b = (abgr >>> 16) & 0xFF;
+                int g = (abgr >>> 8) & 0xFF;
+                int r = abgr & 0xFF;
+                spiderTexPreview.setRGB(x, y, (a << 24) | (r << 16) | (g << 8) | b);
+            }
+        }
 
         Path outDir = Path.of("build", "cosmetic-previews");
         Files.createDirectories(outDir);
+        ImageIO.write(spiderTexPreview, "png", outDir.resolve("spider_emblem_256.png").toFile());
 
-        BufferedImage wingsSheet = renderCategoryGrid("WINGS (10 Models - Back 3/4 View)", PlayerCosmeticsManager.WING_NAMES, 0, atlasAbgr, wingAtlasAbgr);
-        BufferedImage halosSheet = renderCategoryGrid("HALOS (10 Models - Front 3/4 View)", PlayerCosmeticsManager.HALO_NAMES, 1, atlasAbgr, wingAtlasAbgr);
-        BufferedImage particlesSheet = renderCategoryGrid("PARTICLES (10 Models - Front 3/4 View)", PlayerCosmeticsManager.PARTICLE_NAMES, 2, atlasAbgr, wingAtlasAbgr);
+        BufferedImage wingsSheet = renderCategoryGrid("BACK (11 Models - Back 3/4 View)", PlayerCosmeticsManager.BACK_NAMES, 0, atlasAbgr, wingAtlasAbgr, spiderEmblemAbgr);
+        BufferedImage hatsSheet = renderCategoryGrid("HATS (11 Models - Front 3/4 View)", PlayerCosmeticsManager.HAT_NAMES, 1, atlasAbgr, wingAtlasAbgr, spiderEmblemAbgr);
+        BufferedImage particlesSheet = renderCategoryGrid("PARTICLES (11 Models - Front 3/4 View)", PlayerCosmeticsManager.PARTICLE_NAMES, 2, atlasAbgr, wingAtlasAbgr, spiderEmblemAbgr);
 
         ImageIO.write(wingsSheet, "png", outDir.resolve("wings_preview.png").toFile());
-        ImageIO.write(halosSheet, "png", outDir.resolve("halos_preview.png").toFile());
+        ImageIO.write(hatsSheet, "png", outDir.resolve("halos_preview.png").toFile());
         ImageIO.write(particlesSheet, "png", outDir.resolve("particles_preview.png").toFile());
 
         BufferedImage combined = new BufferedImage(
                 wingsSheet.getWidth(),
-                wingsSheet.getHeight() + halosSheet.getHeight() + particlesSheet.getHeight(),
+                wingsSheet.getHeight() + hatsSheet.getHeight() + particlesSheet.getHeight(),
                 BufferedImage.TYPE_INT_ARGB
         );
         Graphics2D cg = combined.createGraphics();
         cg.drawImage(wingsSheet, 0, 0, null);
-        cg.drawImage(halosSheet, 0, wingsSheet.getHeight(), null);
-        cg.drawImage(particlesSheet, 0, wingsSheet.getHeight() + halosSheet.getHeight(), null);
+        cg.drawImage(hatsSheet, 0, wingsSheet.getHeight(), null);
+        cg.drawImage(particlesSheet, 0, wingsSheet.getHeight() + hatsSheet.getHeight(), null);
         cg.dispose();
         ImageIO.write(combined, "png", outDir.resolve("cosmetics_preview.png").toFile());
     }
 
-    private static BufferedImage renderCategoryGrid(String rowHeader, List<String> names, int kind, int[] atlasAbgr, int[] wingAtlasAbgr) {
+    private static BufferedImage renderCategoryGrid(String rowHeader, List<String> names, int kind, int[] atlasAbgr, int[] wingAtlasAbgr, int[] spiderEmblemAbgr) {
         int count = PlayerCosmeticsManager.COUNT_PER_CATEGORY;
         int rows = (count + COLS - 1) / COLS;
         int pad = 12;
@@ -155,14 +175,14 @@ class CosmeticPreviewRendererTest {
             int row = (id - 1) / COLS;
             int cx = pad + col * (CARD_W + pad);
             int cy = headerH + pad + row * (CARD_H + pad);
-            BufferedImage card = renderSingleCard(names.get(id), kind, id, atlasAbgr, wingAtlasAbgr);
+            BufferedImage card = renderSingleCard(names.get(id), kind, id, atlasAbgr, wingAtlasAbgr, spiderEmblemAbgr);
             g.drawImage(card, cx, cy, null);
         }
         g.dispose();
         return sheet;
     }
 
-    private static BufferedImage renderSingleCard(String title, int kind, int id, int[] atlasAbgr, int[] wingAtlasAbgr) {
+    private static BufferedImage renderSingleCard(String title, int kind, int id, int[] atlasAbgr, int[] wingAtlasAbgr, int[] spiderEmblemAbgr) {
         BufferedImage img = new BufferedImage(CARD_W, CARD_H, BufferedImage.TYPE_INT_ARGB);
         float[] zBuf = new float[CARD_W * CARD_H];
         Arrays.fill(zBuf, Float.NEGATIVE_INFINITY);
@@ -176,7 +196,8 @@ class CosmeticPreviewRendererTest {
         }
 
         CapturingVertexConsumer bodyVc = new CapturingVertexConsumer();
-        float yaw = kind == 0 ? 168.0f : 24.0f;
+
+        float yaw = kind == 0 ? 14.0f : 156.0f;
         float cy = kind == 1 ? 156.0f : 134.0f;
         float sc = kind == 1 ? 110.0f : 72.0f;
         PoseStack bodyPose = setupPreviewPose(yaw, cy, sc);
@@ -200,9 +221,15 @@ class CosmeticPreviewRendererTest {
             CosmeticHaloParticleRenderer.renderParticles(cosPose.last(), glowVc, id, ageTicks);
         }
 
-        int[] solidTex = (kind == 0) ? wingAtlasAbgr : atlasAbgr;
-        int solidW = (kind == 0) ? CosmeticWingAtlasMath.ATLAS_WIDTH : CosmeticAtlasMath.ATLAS_WIDTH;
-        int solidH = (kind == 0) ? CosmeticWingAtlasMath.ATLAS_HEIGHT : CosmeticAtlasMath.ATLAS_HEIGHT;
+        int[] solidTex = (kind == 0)
+                ? (id == PlayerCosmeticsManager.BACK_SPIDER_SIGIL_ID ? spiderEmblemAbgr : wingAtlasAbgr)
+                : atlasAbgr;
+        int solidW = (kind == 0)
+                ? (id == PlayerCosmeticsManager.BACK_SPIDER_SIGIL_ID ? CosmeticSpiderEmblemMath.TEXTURE_SIZE : CosmeticWingAtlasMath.ATLAS_WIDTH)
+                : CosmeticAtlasMath.ATLAS_WIDTH;
+        int solidH = (kind == 0)
+                ? (id == PlayerCosmeticsManager.BACK_SPIDER_SIGIL_ID ? CosmeticSpiderEmblemMath.TEXTURE_SIZE : CosmeticWingAtlasMath.ATLAS_HEIGHT)
+                : CosmeticAtlasMath.ATLAS_HEIGHT;
         int solidPixels = rasterizeQuads(img, zBuf, solidVc.vertices, solidTex, solidW, solidH, true, true);
         int glowPixels = rasterizeQuads(img, zBuf, glowVc.vertices, atlasAbgr, CosmeticAtlasMath.ATLAS_WIDTH, CosmeticAtlasMath.ATLAS_HEIGHT, true, false);
         int renderedPixels = solidPixels + glowPixels;
@@ -226,8 +253,8 @@ class CosmeticPreviewRendererTest {
         PoseStack pose = new PoseStack();
         pose.translate(CARD_W * 0.5f, screenCenterY, 0.0f);
         pose.scale(scale, -scale, scale);
-        pose.mulPose(new org.joml.Quaternionf().rotationX((float) Math.toRadians(-14.0)));
-        pose.mulPose(new org.joml.Quaternionf().rotationY((float) Math.toRadians(yawDeg)));
+        pose.rotate(new org.joml.Quaternionf().rotationX((float) Math.toRadians(-14.0)));
+        pose.rotate(new org.joml.Quaternionf().rotationY((float) Math.toRadians(yawDeg)));
         pose.scale(-1.0f, -1.0f, 1.0f);
         return pose;
     }

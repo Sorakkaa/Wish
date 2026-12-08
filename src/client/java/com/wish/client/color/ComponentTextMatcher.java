@@ -65,6 +65,9 @@ public final class ComponentTextMatcher {
         if (text == null || text.isEmpty() || targetNames == null || targetNames.isEmpty()) {
             return null;
         }
+        if (text.indexOf('\u00A7') == -1) {
+            return findFirstTargetMatchPlain(text, targetNames);
+        }
         ScanBuffer buf = SCAN_BUFFER.get();
         buf.reset();
         appendRawToScanBuffer(buf, text, 0, false);
@@ -89,12 +92,51 @@ public final class ComponentTextMatcher {
         return null;
     }
 
+    private static TargetSpanMatch findFirstTargetMatchPlain(String text, List<String> targetNames) {
+        int textLen = text.length();
+        for (int t = 0, tn = targetNames.size(); t < tn; t++) {
+            String target = targetNames.get(t);
+            if (target == null || target.isEmpty()) {
+                continue;
+            }
+            int targetLen = target.length();
+            if (targetLen > textLen) {
+                continue;
+            }
+            int searchPos = 0;
+            while ((searchPos = indexOfIgnoreCase(text, target, searchPos)) != -1) {
+                int matchEnd = searchPos + targetLen;
+                if (startsWithIgnoreCaseAt(text, matchEnd, " head")) {
+                    searchPos = matchEnd;
+                    continue;
+                }
+                boolean beforeOk = (searchPos == 0) || !isUsernameChar(text.charAt(searchPos - 1));
+                boolean afterOk = (matchEnd == textLen) || !isUsernameChar(text.charAt(matchEnd));
+                if (beforeOk && afterOk) {
+                    return new TargetSpanMatch(
+                            t,
+                            text.substring(searchPos, matchEnd),
+                            text.substring(0, searchPos),
+                            text.substring(matchEnd)
+                    );
+                }
+                searchPos = matchEnd;
+            }
+        }
+        return null;
+    }
+
     public static CoalesceResult coalesceSplitTargetNames(
             String selfRawText,
             Style selfStyle,
             List<Component> siblings,
             List<String> targetNames) {
         if (targetNames == null || targetNames.isEmpty() || siblings == null || siblings.isEmpty()) {
+            return CoalesceResult.UNCHANGED;
+        }
+        if ((selfRawText == null || selfRawText.isEmpty())
+                && siblings.size() == 1
+                && siblings.get(0).getSiblings().isEmpty()) {
             return CoalesceResult.UNCHANGED;
         }
 
@@ -454,21 +496,21 @@ public final class ComponentTextMatcher {
         return -1;
     }
 
-    private static int indexOfIgnoreCase(StringBuilder haystack, String needle, int fromIndex) {
+    private static int indexOfIgnoreCase(CharSequence haystack, String needle, int fromIndex) {
         int hLen = haystack.length();
         int nLen = needle.length();
         if (nLen == 0 || fromIndex + nLen > hLen) {
             return -1;
         }
-        char firstLower = Character.toLowerCase(needle.charAt(0));
+        char firstLower = ComponentTargetIndex.foldChar(needle.charAt(0));
         int maxStart = hLen - nLen;
         for (int i = Math.max(0, fromIndex); i <= maxStart; i++) {
-            if (Character.toLowerCase(haystack.charAt(i)) != firstLower) {
+            if (ComponentTargetIndex.foldChar(haystack.charAt(i)) != firstLower) {
                 continue;
             }
             boolean match = true;
             for (int j = 1; j < nLen; j++) {
-                if (Character.toLowerCase(haystack.charAt(i + j)) != Character.toLowerCase(needle.charAt(j))) {
+                if (ComponentTargetIndex.foldChar(haystack.charAt(i + j)) != ComponentTargetIndex.foldChar(needle.charAt(j))) {
                     match = false;
                     break;
                 }
@@ -480,13 +522,13 @@ public final class ComponentTextMatcher {
         return -1;
     }
 
-    private static boolean startsWithIgnoreCaseAt(StringBuilder text, int offset, String prefix) {
+    private static boolean startsWithIgnoreCaseAt(CharSequence text, int offset, String prefix) {
         int pLen = prefix.length();
         if (offset < 0 || offset + pLen > text.length()) {
             return false;
         }
         for (int i = 0; i < pLen; i++) {
-            if (Character.toLowerCase(text.charAt(offset + i)) != Character.toLowerCase(prefix.charAt(i))) {
+            if (ComponentTargetIndex.foldChar(text.charAt(offset + i)) != ComponentTargetIndex.foldChar(prefix.charAt(i))) {
                 return false;
             }
         }

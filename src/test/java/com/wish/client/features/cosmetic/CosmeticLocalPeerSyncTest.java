@@ -26,7 +26,7 @@ class CosmeticLocalPeerSyncTest {
         CustomPlayerManager.CustomPlayerData friend = CustomPlayerManager.getPlayer(friendUuid, "SecondAcct");
         assertNotNull(friend);
         assertFalse(friend.badge(), "Non-repo account synced via P2P must never receive badges");
-        assertEquals(10, friend.wingId());
+        assertEquals(12, friend.wingId());
         assertEquals(8, friend.haloId());
         assertEquals(0, friend.particleId());
     }

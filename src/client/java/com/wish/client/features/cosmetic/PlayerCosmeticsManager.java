@@ -8,9 +8,21 @@ import net.minecraft.util.Mth;
 import java.util.List;
 
 public final class PlayerCosmeticsManager {
-    public static final int COUNT_PER_CATEGORY = 10;
-    public static final int TRAIL_COUNT = 10;
+    public static final int COUNT_PER_CATEGORY = 12;
+    public static final int TRAIL_COUNT = 12;
     public static final int DEFAULT_ACCENT_RGB = 0xFF55FF;
+    public static final int KAFKA_ROSE_RGB = 0xC93B76;
+    public static final int FRIEREN_MANA_RGB = 0x6EC6FF;
+
+    public static final int BACK_SPIDER_SIGIL_ID = 11;
+    public static final int HAT_ROUND_SHADES_ID = 11;
+    public static final int PARTICLE_SILK_THREADS_ID = 11;
+    public static final int TRAIL_ROSE_BOLTS_ID = 11;
+
+    public static final int BACK_FRIEREN_STAFF_ID = 12;
+    public static final int HAT_FRIEREN_CROWN_ID = 12;
+    public static final int PARTICLE_FRIEREN_HEXES_ID = 12;
+    public static final int TRAIL_FRIEREN_FLOWERS_ID = 12;
 
     public static final List<String> WING_NAMES = List.of(
             "None",
@@ -23,8 +35,12 @@ public final class PlayerCosmeticsManager {
             "Void Rift",
             "Sakura Spirit",
             "Celestial Pearl",
-            "Shadow Obsidian"
+            "Shadow Obsidian",
+            "Kafka Back",
+            "Frieren Back"
     );
+
+    public static final List<String> BACK_NAMES = WING_NAMES;
 
     public static final List<String> HALO_NAMES = List.of(
             "None",
@@ -37,8 +53,12 @@ public final class PlayerCosmeticsManager {
             "Void Crown",
             "Sakura Wreath",
             "Celestial Halo",
-            "Shadow Eclipse"
+            "Shadow Eclipse",
+            "Kafka Hat",
+            "Frieren Hat"
     );
+
+    public static final List<String> HAT_NAMES = HALO_NAMES;
 
     public static final List<String> PARTICLE_NAMES = List.of(
             "None",
@@ -51,7 +71,9 @@ public final class PlayerCosmeticsManager {
             "Void Flames",
             "Sakura Petals",
             "Celestial Stars",
-            "Shadow Orbs"
+            "Shadow Orbs",
+            "Kafka Particles",
+            "Frieren Particles"
     );
 
     public static final List<String> TRAIL_NAMES = List.of(
@@ -65,21 +87,25 @@ public final class PlayerCosmeticsManager {
             "Void Steps",
             "Sakura Paws",
             "Celestial Wings",
-            "Shadow Crescents"
+            "Shadow Crescents",
+            "Kafka Trail",
+            "Frieren Trail"
     );
 
     private static final int[] COLOR_PALETTE_RGB = {
             DEFAULT_ACCENT_RGB,
-            0xFF2A55, // 1: Crimson (Red)
-            0xFF6B1A, // 2: Flame (Orange)
-            0xFFD147, // 3: Golden (Gold)
-            0x2EF29D, // 4: Emerald (Green)
-            0x66EEFF, // 5: Frost (Cyan)
-            0x4D88FF, // 6: Sapphire (Blue)
-            0xA64DFF, // 7: Void (Purple)
-            0xFF7EB6, // 8: Sakura (Pink)
-            0xF2F7FF, // 9: Celestial (White)
-            0x524B69  // 10: Shadow (Black/Obsidian)
+            0xFF2A55,
+            0xFF6B1A,
+            0xFFD147,
+            0x2EF29D,
+            0x66EEFF,
+            0x4D88FF,
+            0xA64DFF,
+            0xFF7EB6,
+            0xF2F7FF,
+            0x524B69,
+            KAFKA_ROSE_RGB,
+            FRIEREN_MANA_RGB
     };
 
     private static final ThreadLocal<int[]> PREVIEW_IGNORE_SIZE_DEPTH = ThreadLocal.withInitial(() -> new int[1]);
@@ -107,12 +133,20 @@ public final class PlayerCosmeticsManager {
             int haloId,
             int particleId,
             int accentRgb,
-            boolean customColor
+            boolean customColor,
+            String remoteBackId,
+            String remoteHatId
     ) {
-        public static final CosmeticLoadout NONE = new CosmeticLoadout(0, 0, 0, DEFAULT_ACCENT_RGB, false);
+        public static final CosmeticLoadout NONE = new CosmeticLoadout(0, 0, 0, DEFAULT_ACCENT_RGB, false, "", "");
+
+        public CosmeticLoadout(int wingId, int haloId, int particleId, int accentRgb, boolean customColor) {
+            this(wingId, haloId, particleId, accentRgb, customColor, "", "");
+        }
 
         public boolean isEmpty() {
-            return wingId == 0 && haloId == 0 && particleId == 0;
+            return wingId == 0 && haloId == 0 && particleId == 0
+                    && (remoteBackId == null || remoteBackId.isEmpty())
+                    && (remoteHatId == null || remoteHatId.isEmpty());
         }
     }
 
@@ -128,8 +162,16 @@ public final class PlayerCosmeticsManager {
         return WING_NAMES.get(clampId(id));
     }
 
+    public static String getBackName(int id) {
+        return BACK_NAMES.get(clampId(id));
+    }
+
     public static String getHaloName(int id) {
         return HALO_NAMES.get(clampId(id));
+    }
+
+    public static String getHatName(int id) {
+        return HAT_NAMES.get(clampId(id));
     }
 
     public static String getParticleName(int id) {
@@ -177,29 +219,33 @@ public final class PlayerCosmeticsManager {
         }
 
         if (isLocalPlayer) {
-            int w = clampId(cfg.selectedWing);
-            int h = clampId(cfg.selectedHalo);
+            String remoteBack = com.wish.client.features.cosmetic.remote.RemoteCosmeticDefinition.sanitizeId(cfg.selectedRemoteBack);
+            String remoteHat = com.wish.client.features.cosmetic.remote.RemoteCosmeticDefinition.sanitizeId(cfg.selectedRemoteHat);
+            int w = remoteBack.isEmpty() ? clampId(cfg.selectedWing) : 0;
+            int h = remoteHat.isEmpty() ? clampId(cfg.selectedHalo) : 0;
             int p = clampId(cfg.selectedParticle);
-            if (w == 0 && h == 0 && p == 0) {
+            if (w == 0 && h == 0 && p == 0 && remoteBack.isEmpty() && remoteHat.isEmpty()) {
                 return CosmeticLoadout.NONE;
             }
-            return new CosmeticLoadout(w, h, p, getDefaultAccentRgb(w, h, p), false);
+            return new CosmeticLoadout(w, h, p, getDefaultAccentRgb(w, h, p), false, remoteBack, remoteHat);
         }
 
         if (customData == null) {
             return CosmeticLoadout.NONE;
         }
-        int w = clampId(customData.wingId());
-        int h = clampId(customData.haloId());
+        String remoteBack = com.wish.client.features.cosmetic.remote.RemoteCosmeticDefinition.sanitizeId(customData.remoteBackId());
+        String remoteHat = com.wish.client.features.cosmetic.remote.RemoteCosmeticDefinition.sanitizeId(customData.remoteHatId());
+        int w = remoteBack.isEmpty() ? clampId(customData.wingId()) : 0;
+        int h = remoteHat.isEmpty() ? clampId(customData.haloId()) : 0;
         int p = clampId(customData.particleId());
-        if (w == 0 && h == 0 && p == 0) {
+        if (w == 0 && h == 0 && p == 0 && remoteBack.isEmpty() && remoteHat.isEmpty()) {
             return CosmeticLoadout.NONE;
         }
         String rawHex = customData.cosmeticColor();
         int parsed = ColorUtils.parseHexRgb(rawHex, -1);
         boolean hasCustom = parsed >= 0;
         int accent = hasCustom ? parsed : getDefaultAccentRgb(w, h, p);
-        return new CosmeticLoadout(w, h, p, accent, hasCustom);
+        return new CosmeticLoadout(w, h, p, accent, hasCustom, remoteBack, remoteHat);
     }
 
     public static float computeWingFlapAngleRad(
@@ -210,7 +256,7 @@ public final class PlayerCosmeticsManager {
             boolean fallFlying
     ) {
         int id = clampId(wingId);
-        if (id == 0) {
+        if (id == 0 || id == BACK_SPIDER_SIGIL_ID || id == BACK_FRIEREN_STAFF_ID) {
             return 0.0f;
         }
         float speedFactor = Math.min(1.5f, Math.max(0.0f, walkSpeed));
@@ -259,7 +305,7 @@ public final class PlayerCosmeticsManager {
 
     public static float computeHaloFloatOffset(int haloId, float ageInTicks) {
         int id = clampId(haloId);
-        if (id == 0) {
+        if (id == 0 || id == HAT_ROUND_SHADES_ID || id == HAT_FRIEREN_CROWN_ID) {
             return 0.0f;
         }
         if (id == 1) {
@@ -290,7 +336,7 @@ public final class PlayerCosmeticsManager {
         float phase = (float) index / (float) totalCount;
         float tau = (float) (Math.PI * 2.0);
         switch (id) {
-            case 1 -> { // Crimson Hearts: rising crimson hearts
+            case 1 -> {
                 float rise = (phase + ageInTicks * 0.015f) % 1.0f;
                 float angle = phase * tau * 2.0f + ageInTicks * 0.055f;
                 float sway = Mth.sin(ageInTicks * 0.14f + index * 1.3f) * 0.10f;
@@ -300,7 +346,7 @@ public final class PlayerCosmeticsManager {
                 outXyzAlpha[2] = Mth.sin(angle) * radius;
                 outXyzAlpha[3] = Math.max(0.0f, Math.min(1.0f, Mth.sin(rise * (float) Math.PI) * 0.96f));
             }
-            case 2 -> { // Solar Embers: rising orange flame embers
+            case 2 -> {
                 float rise = (phase + ageInTicks * 0.022f) % 1.0f;
                 float angle = phase * tau * 2.0f + ageInTicks * 0.10f;
                 float radius = 0.52f + rise * 0.28f;
@@ -309,7 +355,7 @@ public final class PlayerCosmeticsManager {
                 outXyzAlpha[2] = Mth.sin(angle) * radius;
                 outXyzAlpha[3] = Math.max(0.0f, Math.min(1.0f, Mth.sin(rise * (float) Math.PI) * 0.96f));
             }
-            case 3 -> { // Golden Notes: soaring golden melody
+            case 3 -> {
                 float beat = (phase + ageInTicks * 0.015f) % 1.0f;
                 float angle = phase * tau * 2.0f + ageInTicks * 0.085f;
                 float radius = 0.64f + 0.12f * Mth.sin(phase * tau * 3.0f + ageInTicks * 0.1f);
@@ -318,7 +364,7 @@ public final class PlayerCosmeticsManager {
                 outXyzAlpha[2] = Mth.sin(angle) * radius;
                 outXyzAlpha[3] = Math.max(0.0f, Math.min(1.0f, Mth.sin(beat * (float) Math.PI) * 0.95f));
             }
-            case 4 -> { // Emerald Shards: tilted dual-ring crystal orbit
+            case 4 -> {
                 boolean upperRing = (index % 2 == 0);
                 float angle = phase * tau * 2.0f + ageInTicks * (upperRing ? 0.09f : -0.075f);
                 float radius = upperRing ? 0.66f : 0.58f;
@@ -328,7 +374,7 @@ public final class PlayerCosmeticsManager {
                 outXyzAlpha[2] = Mth.sin(angle) * radius;
                 outXyzAlpha[3] = 0.84f + 0.14f * Mth.sin(ageInTicks * 0.18f + index);
             }
-            case 5 -> { // Frost Crystals: gentle falling snowfall spiral
+            case 5 -> {
                 float fallCycle = (phase + ageInTicks * 0.014f) % 1.0f;
                 float angle = phase * tau * 2.0f - ageInTicks * 0.048f + Mth.cos(ageInTicks * 0.07f + index) * 0.32f;
                 float radius = 0.60f + 0.20f * Mth.cos(fallCycle * (float) Math.PI + index * 0.6f);
@@ -337,7 +383,7 @@ public final class PlayerCosmeticsManager {
                 outXyzAlpha[2] = Mth.sin(angle) * radius;
                 outXyzAlpha[3] = Math.max(0.0f, Math.min(1.0f, Mth.sin(fallCycle * (float) Math.PI) * 0.95f));
             }
-            case 6 -> { // Sapphire Bolts: brisk crackling lightning orbit
+            case 6 -> {
                 float dir = (index % 2 == 0) ? 1.0f : -1.0f;
                 float jitter = Mth.sin(ageInTicks * 0.45f + index * 2.3f) * 0.24f;
                 float angle = phase * tau * 3.0f + ageInTicks * 0.15f * dir + jitter;
@@ -347,7 +393,7 @@ public final class PlayerCosmeticsManager {
                 outXyzAlpha[2] = Mth.sin(angle) * radius;
                 outXyzAlpha[3] = 0.45f + 0.55f * (0.5f + 0.5f * Mth.sin(ageInTicks * 0.40f + index * 2.1f));
             }
-            case 7 -> { // Void Flames: rising violet wisps
+            case 7 -> {
                 float rise = (phase + ageInTicks * 0.024f) % 1.0f;
                 float angle = phase * tau * 3.0f + ageInTicks * 0.12f;
                 float radius = 0.56f + (1.0f - rise) * 0.24f;
@@ -356,7 +402,7 @@ public final class PlayerCosmeticsManager {
                 outXyzAlpha[2] = Mth.sin(angle) * radius;
                 outXyzAlpha[3] = Math.max(0.0f, Math.min(1.0f, Mth.sin(rise * (float) Math.PI) * 0.96f));
             }
-            case 8 -> { // Sakura Petals: falling blossom curtain
+            case 8 -> {
                 float fallCycle = (phase + ageInTicks * 0.016f) % 1.0f;
                 float angle = phase * tau * 2.0f + ageInTicks * 0.055f + Mth.sin(ageInTicks * 0.08f + index) * 0.40f;
                 float radius = 0.58f + 0.24f * Mth.sin(fallCycle * (float) Math.PI + index * 0.4f);
@@ -365,7 +411,7 @@ public final class PlayerCosmeticsManager {
                 outXyzAlpha[2] = Mth.sin(angle) * radius;
                 outXyzAlpha[3] = Math.max(0.0f, Math.min(1.0f, Mth.sin(fallCycle * (float) Math.PI) * 0.94f));
             }
-            case 9 -> { // Celestial Stars: radiant pearl constellation
+            case 9 -> {
                 float angle = phase * tau * 2.0f + ageInTicks * 0.075f;
                 float pulse = 0.5f + 0.5f * Mth.sin(ageInTicks * 0.24f + index * 1.7f);
                 float radius = 0.64f + 0.18f * Mth.cos(phase * tau * 3.0f + ageInTicks * 0.05f);
@@ -374,7 +420,7 @@ public final class PlayerCosmeticsManager {
                 outXyzAlpha[2] = Mth.sin(angle) * radius;
                 outXyzAlpha[3] = 0.35f + 0.65f * pulse;
             }
-            case 10 -> { // Shadow Orbs: dark double-helix obsidian wisps
+            case 10 -> {
                 float dir = (index % 2 == 0) ? 1.0f : -1.0f;
                 float angle = phase * tau * 2.0f + ageInTicks * 0.10f * dir;
                 float radius = 0.62f + 0.14f * Mth.sin(ageInTicks * 0.12f + index * 1.1f);
@@ -383,6 +429,20 @@ public final class PlayerCosmeticsManager {
                 outXyzAlpha[2] = Mth.sin(angle) * radius;
                 outXyzAlpha[3] = 0.92f;
             }
+            case 11, 12 -> {
+                float period = 32.0f + (index % 5) * 6.0f;
+                float rawCycle = (ageInTicks + phase * period * 2.3f) / period;
+                int cycle = Mth.floor(rawCycle);
+                float t = rawCycle - cycle;
+                float angle = hash01(index * 73 + cycle * 151) * tau;
+                float radius = 0.48f + hash01(index * 197 + cycle * 263) * 0.30f;
+                float y = -0.32f + hash01(index * 311 + cycle * 97) * 1.46f;
+                float alpha = computeSilkThreadEnvelope(t);
+                outXyzAlpha[0] = Mth.cos(angle) * radius;
+                outXyzAlpha[1] = y;
+                outXyzAlpha[2] = Mth.sin(angle) * radius;
+                outXyzAlpha[3] = alpha;
+            }
             default -> {
                 outXyzAlpha[0] = 0.0f;
                 outXyzAlpha[1] = 0.0f;
@@ -390,5 +450,30 @@ public final class PlayerCosmeticsManager {
                 outXyzAlpha[3] = 0.0f;
             }
         }
+    }
+
+    public static float computeSilkThreadEnvelope(float cycleT) {
+        if (cycleT <= 0.06f || cycleT >= 0.92f) {
+            return 0.0f;
+        }
+        if (cycleT < 0.24f) {
+            float u = (cycleT - 0.06f) / 0.18f;
+            return u * u * (3.0f - 2.0f * u);
+        }
+        if (cycleT <= 0.66f) {
+            return 1.0f;
+        }
+        float u = (0.92f - cycleT) / 0.26f;
+        return u * u * (3.0f - 2.0f * u);
+    }
+
+    static float hash01(int seed) {
+        int h = seed;
+        h ^= (h >>> 16);
+        h *= 0x7FEB352D;
+        h ^= (h >>> 15);
+        h *= 0x846CA68B;
+        h ^= (h >>> 16);
+        return (h & 0x00FFFFFF) / 16777216.0f;
     }
 }

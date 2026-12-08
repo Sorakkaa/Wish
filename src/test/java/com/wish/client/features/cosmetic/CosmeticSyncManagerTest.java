@@ -58,7 +58,7 @@ class CosmeticSyncManagerTest {
                 -4,
                 "#aa55ff"
         );
-        assertTrue(upload.contains("\"wing\":10"));
+        assertTrue(upload.contains("\"wing\":12"));
         assertTrue(upload.contains("\"halo\":2"));
         assertTrue(upload.contains("\"particle\":0"));
         assertTrue(upload.contains("\"cosmeticColor\":\"#AA55FF\""));

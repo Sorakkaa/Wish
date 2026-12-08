@@ -33,6 +33,10 @@ public class AvatarRenderStateMixin implements ISizeableState {
     private int wish$cosmeticColorRgb = 0xFF55FF;
     @Unique
     private boolean wish$hasCustomCosmeticColor = false;
+    @Unique
+    private String wish$remoteBackId = "";
+    @Unique
+    private String wish$remoteHatId = "";
 
     @Override
     public float wish$getScaleX() {
@@ -150,5 +154,25 @@ public class AvatarRenderStateMixin implements ISizeableState {
     @Override
     public void wish$setHasCustomCosmeticColor(boolean customColor) {
         this.wish$hasCustomCosmeticColor = customColor;
+    }
+
+    @Override
+    public String wish$getRemoteBackId() {
+        return wish$remoteBackId;
+    }
+
+    @Override
+    public void wish$setRemoteBackId(String remoteBackId) {
+        this.wish$remoteBackId = remoteBackId != null ? remoteBackId : "";
+    }
+
+    @Override
+    public String wish$getRemoteHatId() {
+        return wish$remoteHatId;
+    }
+
+    @Override
+    public void wish$setRemoteHatId(String remoteHatId) {
+        this.wish$remoteHatId = remoteHatId != null ? remoteHatId : "";
     }
 }

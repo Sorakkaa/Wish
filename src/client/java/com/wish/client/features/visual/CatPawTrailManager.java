@@ -1,17 +1,18 @@
 package com.wish.client.features.visual;
 
-import com.mojang.blaze3d.PrimitiveTopology;
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.IndexType;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.textures.FilterMode;
 import com.wish.client.color.ColorUtils;
 import com.wish.client.config.ModConfig;
 import com.wish.client.features.cosmetic.PlayerCosmeticsManager;
@@ -20,7 +21,6 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.core.BlockPos;
@@ -44,14 +44,15 @@ import java.util.Random;
 public final class CatPawTrailManager {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("Wish-CatPawTrails");
-    private static final Identifier ATLAS_ID = Identifier.fromNamespaceAndPath("wish", "cat_paw_trail_atlas_v2");
+    private static final Identifier ATLAS_ID = Identifier.fromNamespaceAndPath("wish", "cat_paw_trail_atlas_v3");
 
     private static final int MAX_FOOTPRINTS = 64;
     private static final int MAX_SPARKLES = 96;
     private static final int MAX_TRACKED_PLAYERS = 32;
-    private static final int MAX_QUADS_PER_FOOTPRINT = 5;
+    private static final int MAX_QUADS_PER_FOOTPRINT = 8;
     private static final int VERTICES_PER_QUAD = 4;
     private static final double MIN_STEP_DIST_SQ = 0.25;
+    private static final double ROSE_BOLT_MIN_STEP_DIST_SQ = 0.72;
     private static final double TELEPORT_DIST_SQ = 9.0;
     private static final double TELEPORT_MAX_DY = 2.5;
     private static final double RENDER_FOOTPRINT_MAX_DIST_SQ = 48.0 * 48.0;
@@ -201,7 +202,7 @@ public final class CatPawTrailManager {
             return;
         }
 
-        RenderTarget target = ChunkSectionLayerGroup.TRANSLUCENT.outputTarget();
+        RenderTarget target = context.gameRenderer().mainRenderTarget();
         if (target == null || target.getColorTextureView() == null) {
             return;
         }
@@ -226,7 +227,7 @@ public final class CatPawTrailManager {
 
         GpuBuffer uploadedVertexBuffer;
         GpuBuffer indexBuffer;
-        var indexType = com.mojang.blaze3d.IndexType.SHORT;
+        var indexType = IndexType.SHORT;
         int indexCount;
 
         try (ByteBufferBuilder bbb = ByteBufferBuilder.exactlySized(vertexBytes)) {
@@ -256,15 +257,15 @@ public final class CatPawTrailManager {
                 target.getDepthTextureView(),
                 OptionalDouble.empty()
         )) {
-            pass.setPipeline(RenderPipelines.WEATHER_NO_DEPTH_WRITE);
+            pass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.WEATHER));
             RenderSystem.bindDefaultUniforms(pass);
             pass.setUniform("DynamicTransforms", transformSlice);
-            pass.bindTexture(
+            pass.setUniform(
                     "Sampler2",
                     mc.gameRenderer.lightmap(),
                     RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR)
             );
-            pass.bindTexture("Sampler0", atlasTexture.getTextureView(), atlasTexture.getSampler());
+            pass.setUniform("Sampler0", atlasTexture.getTextureView(), atlasTexture.getSampler());
             pass.setIndexBuffer(indexBuffer, indexType);
             pass.setVertexBuffer(0, uploadedVertexBuffer.slice());
             pass.drawIndexed(indexCount, 1, 0, 0, 0);
@@ -309,7 +310,11 @@ public final class CatPawTrailManager {
             return;
         }
 
-        if (distSq < MIN_STEP_DIST_SQ) {
+        int activeTrailId = resolveActiveTrailId();
+        double minStepDistSq = (activeTrailId == PlayerCosmeticsManager.TRAIL_ROSE_BOLTS_ID)
+                ? ROSE_BOLT_MIN_STEP_DIST_SQ
+                : MIN_STEP_DIST_SQ;
+        if (distSq < minStepDistSq) {
             return;
         }
 
@@ -334,7 +339,7 @@ public final class CatPawTrailManager {
         float rightZ = fwdX;
 
         spawnFootprint((float) spawnX, (float) groundY, (float) spawnZ, fwdX, fwdZ, rightX, rightZ, nowMs);
-        spawnSparkles((float) spawnX, (float) (groundY + 0.05), (float) spawnZ, nowMs);
+        spawnSparkles((float) spawnX, (float) (groundY + 0.05), (float) spawnZ, nowMs, activeTrailId);
 
         TR_LAST_X[slot] = px;
         TR_LAST_Y[slot] = py;
@@ -436,26 +441,30 @@ public final class CatPawTrailManager {
         FP_ACTIVE[idx] = true;
     }
 
-    private static void spawnSparkles(float x, float y, float z, long nowMs) {
-        int count = 2 + RNG.nextInt(2);
+    private static void spawnSparkles(float x, float y, float z, long nowMs, int trailId) {
+        boolean roseBolt = (trailId == PlayerCosmeticsManager.TRAIL_ROSE_BOLTS_ID);
+        int count = roseBolt ? 1 : (2 + RNG.nextInt(2));
         for (int i = 0; i < count; i++) {
             int idx = spCursor;
             spCursor = (spCursor + 1) % MAX_SPARKLES;
             if (!SP_ACTIVE[idx]) {
                 activeSparkleCount++;
             }
-            boolean isHeart = (i == 0 && RNG.nextFloat() < 0.50f);
-            SP_X[idx] = x + (RNG.nextFloat() - 0.5f) * 0.36f;
-            SP_Y[idx] = y + RNG.nextFloat() * 0.08f;
-            SP_Z[idx] = z + (RNG.nextFloat() - 0.5f) * 0.36f;
-            SP_VX[idx] = (RNG.nextFloat() - 0.5f) * 0.14f;
-            SP_VY[idx] = 0.28f + RNG.nextFloat() * 0.20f;
-            SP_VZ[idx] = (RNG.nextFloat() - 0.5f) * 0.14f;
+            boolean isHeart = !roseBolt && (i == 0 && RNG.nextFloat() < 0.50f);
+            float spread = roseBolt ? 0.16f : 0.36f;
+            SP_X[idx] = x + (RNG.nextFloat() - 0.5f) * spread;
+            SP_Y[idx] = y + RNG.nextFloat() * (roseBolt ? 0.04f : 0.08f);
+            SP_Z[idx] = z + (RNG.nextFloat() - 0.5f) * spread;
+            SP_VX[idx] = (RNG.nextFloat() - 0.5f) * (roseBolt ? 0.06f : 0.14f);
+            SP_VY[idx] = roseBolt ? (0.10f + RNG.nextFloat() * 0.07f) : (0.28f + RNG.nextFloat() * 0.20f);
+            SP_VZ[idx] = (RNG.nextFloat() - 0.5f) * (roseBolt ? 0.06f : 0.14f);
             SP_SPAWN_MS[idx] = nowMs;
-            SP_LIFE_SEC[idx] = 0.75f + RNG.nextFloat() * 0.40f;
-            SP_SCALE[idx] = (isHeart ? 0.062f : 0.056f) + RNG.nextFloat() * 0.025f;
+            SP_LIFE_SEC[idx] = roseBolt ? (0.95f + RNG.nextFloat() * 0.35f) : (0.75f + RNG.nextFloat() * 0.40f);
+            SP_SCALE[idx] = roseBolt
+                    ? (0.030f + RNG.nextFloat() * 0.014f)
+                    : ((isHeart ? 0.062f : 0.056f) + RNG.nextFloat() * 0.025f);
             SP_ROT[idx] = isHeart ? (RNG.nextFloat() - 0.5f) * 0.25f : RNG.nextFloat() * ((float) Math.PI * 2.0f);
-            SP_SPIN[idx] = isHeart ? 0.0f : (RNG.nextFloat() - 0.5f) * 2.4f;
+            SP_SPIN[idx] = isHeart ? 0.0f : (RNG.nextFloat() - 0.5f) * (roseBolt ? 0.9f : 2.4f);
             SP_IS_HEART[idx] = isHeart;
             SP_ACTIVE[idx] = true;
         }
@@ -523,9 +532,15 @@ public final class CatPawTrailManager {
     private static void emitAllGeometry(BufferBuilder builder, float durationSec) {
         int trailId = resolveActiveTrailId();
         int customRgb = PlayerCosmeticsManager.getTrailDefaultRgb(trailId);
-        int glowRgb = CatPawTrailMath.resolveGlowRgb(customRgb);
-        int bodyRgb = CatPawTrailMath.resolveBodyRgb(customRgb);
-        int coreRgb = CatPawTrailMath.resolveCoreRgb(customRgb);
+        int glowRgb = (trailId == PlayerCosmeticsManager.TRAIL_ROSE_BOLTS_ID)
+                ? PlayerCosmeticsManager.KAFKA_ROSE_RGB
+                : CatPawTrailMath.resolveGlowRgb(customRgb);
+        int bodyRgb = (trailId == PlayerCosmeticsManager.TRAIL_ROSE_BOLTS_ID)
+                ? 0xE65291
+                : CatPawTrailMath.resolveBodyRgb(customRgb);
+        int coreRgb = (trailId == PlayerCosmeticsManager.TRAIL_ROSE_BOLTS_ID)
+                ? 0xFFD9EC
+                : CatPawTrailMath.resolveCoreRgb(customRgb);
         float configScale = FIXED_TRAIL_SCALE;
 
         for (int offset = 0; offset < MAX_FOOTPRINTS; offset++) {
@@ -584,6 +599,16 @@ public final class CatPawTrailManager {
             int bodyRgb,
             int coreRgb
     ) {
+        if (trailId == PlayerCosmeticsManager.TRAIL_ROSE_BOLTS_ID) {
+            UpwardLightningTrailRenderer.emitUpwardLightningFootstep(
+                    builder, idx, FP_SPAWN_MS[idx], rx, ry, rz,
+                    FP_FWD_X[idx], FP_FWD_Z[idx], FP_RIGHT_X[idx], FP_RIGHT_Z[idx],
+                    frameCamRightX, frameCamRightY, frameCamRightZ,
+                    ageSec, configScale, glowRgb, bodyRgb, coreRgb
+            );
+            return;
+        }
+
         float alpha = CatPawTrailMath.computeFootprintAlpha(ageSec, durationSec);
         if (alpha <= 0.005f) {
             return;
@@ -625,6 +650,46 @@ public final class CatPawTrailManager {
                     builder, rx, ry + 0.0024f, rz,
                     fwdX, fwdZ, rightX, rightZ, pawHalf,
                     0.00f + UV_PAD, 0.25f + UV_PAD, 0.25f - UV_PAD, 0.50f - UV_PAD, packArgb(coreRgb, alpha)
+            );
+            return;
+        }
+
+        if (trailId == PlayerCosmeticsManager.TRAIL_FRIEREN_FLOWERS_ID) {
+
+            float u0 = 0.50f + UV_PAD, v0 = 0.00f + UV_PAD, u1 = 0.75f - UV_PAD, v1 = 0.25f - UV_PAD;
+            float mainR = baseHalfSize * 0.42f;
+            emitHorizontalQuad(
+                    builder, rx, ry + 0.0008f, rz,
+                    fwdX, fwdZ, rightX, rightZ, mainR * 1.18f,
+                    u0, v0, u1, v1, packArgb(0x6EC6FF, alpha * 0.62f)
+            );
+            emitHorizontalQuad(
+                    builder, rx, ry + 0.0018f, rz,
+                    fwdX, fwdZ, rightX, rightZ, mainR,
+                    u0, v0, u1, v1, packArgb(0xA6DCFF, alpha * 0.98f)
+            );
+
+            emitHorizontalQuad(
+                    builder, rx, ry + 0.0026f, rz,
+                    fwdX, fwdZ, rightX, rightZ, mainR * 0.28f,
+                    0.375f + UV_PAD, 0.250f + UV_PAD, 0.500f - UV_PAD, 0.375f - UV_PAD,
+                    packArgb(0xFFE484, alpha)
+            );
+
+            float off1X = (rightX * 0.14f + fwdX * 0.09f) * configScale;
+            float off1Z = (rightZ * 0.14f + fwdZ * 0.09f) * configScale;
+            emitHorizontalQuad(
+                    builder, rx + off1X, ry + 0.0014f, rz + off1Z,
+                    -rightX, -rightZ, fwdX, fwdZ, mainR * 0.66f,
+                    u0, v0, u1, v1, packArgb(0xD8F1FF, alpha * 0.92f)
+            );
+
+            float off2X = (-rightX * 0.13f - fwdX * 0.08f) * configScale;
+            float off2Z = (-rightZ * 0.13f - fwdZ * 0.08f) * configScale;
+            emitHorizontalQuad(
+                    builder, rx + off2X, ry + 0.0014f, rz + off2Z,
+                    rightX, rightZ, -fwdX, -fwdZ, mainR * 0.56f,
+                    u0, v0, u1, v1, packArgb(0x6EC6FF, alpha * 0.88f)
             );
             return;
         }
@@ -699,7 +764,14 @@ public final class CatPawTrailManager {
         float u0, v0, u1, v1;
         switch (trailId) {
             case 8 -> { u0 = 0.50f; v0 = 0.00f; u1 = 0.75f; v1 = 0.25f; }
-            case 2, 3, 4, 6, 7, 10 -> { u0 = 0.375f; v0 = 0.250f; u1 = 0.500f; v1 = 0.375f; }
+            case 12 -> {
+                if (isHeart) {
+                    u0 = 0.50f; v0 = 0.00f; u1 = 0.75f; v1 = 0.25f;
+                } else {
+                    u0 = 0.375f; v0 = 0.250f; u1 = 0.500f; v1 = 0.375f;
+                }
+            }
+            case 2, 3, 4, 6, 7, 10, 11 -> { u0 = 0.375f; v0 = 0.250f; u1 = 0.500f; v1 = 0.375f; }
             case 1, 9 -> { u0 = 0.250f; v0 = 0.375f; u1 = 0.375f; v1 = 0.500f; }
             case 5 -> { u0 = 0.375f; v0 = 0.375f; u1 = 0.500f; v1 = 0.500f; }
             default -> {

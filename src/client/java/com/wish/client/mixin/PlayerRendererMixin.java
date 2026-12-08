@@ -68,6 +68,8 @@ public class PlayerRendererMixin {
         sizeable.wish$setParticleId(loadout.particleId());
         sizeable.wish$setCosmeticColorRgb(loadout.accentRgb());
         sizeable.wish$setHasCustomCosmeticColor(loadout.customColor());
+        sizeable.wish$setRemoteBackId(loadout.remoteBackId());
+        sizeable.wish$setRemoteHatId(loadout.remoteHatId());
 
         boolean ignoreSize = PlayerCosmeticsManager.isPreviewIgnoringSize();
         float scaleX = 1.0f;
@@ -176,7 +178,7 @@ public class PlayerRendererMixin {
             if (doSpin && spinSpeedY != 0) {
                 double time = (double) System.currentTimeMillis();
                 float angleY = (float) (((time * spinSpeedY) / 10.0) % 360.0);
-                poseStack.mulPose(com.mojang.math.Axis.YP.rotationDegrees(angleY));
+                poseStack.rotateDegrees(com.mojang.math.Axis.YP, angleY);
             }
         }
     }

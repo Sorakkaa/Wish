@@ -1,6 +1,11 @@
 const CHALLENGE_TTL_SECONDS = 60;
 const SESSION_TTL_SECONDS = 24 * 60 * 60;
 const RECORD_TTL_SECONDS = 14 * 24 * 60 * 60;
+const CATACOMBS_CACHE_TTL_MS = 5 * 60 * 1000;
+const CATACOMBS_NEGATIVE_CACHE_TTL_MS = 60 * 1000;
+const UUID_CACHE_TTL_MS = 30 * 60 * 1000;
+const ELECTION_CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_NBT_GZIP_DECOMPRESSED_BYTES = 2 * 1024 * 1024;
 const PUBLIC_KEYS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_BATCH_UUIDS = 64;
 const MAX_BODY_BYTES = 16384;
@@ -18,14 +23,18 @@ const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_BUCKETS = 4096;
 const RATE_LIMITS = {
   challenge: 15,
+  authSession: 15,
   sync: 30,
   query: 60,
+  catacombs: 20,
+  catacombsUser: 20,
 };
 
 const UUID_RE = /^[0-9a-f]{32}$/;
 const NAME_RE = /^[A-Za-z0-9_]{1,16}$/;
 const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 const ANIM_COLOR_RE = /^(GRADIENT|WAVE|BREATHE|BLINK):#[0-9A-Fa-f]{6}:#[0-9A-Fa-f]{6}$/i;
+const REMOTE_COSMETIC_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 
 const rateBuckets = new Map();
 
@@ -52,6 +61,11 @@ export default {
         if (limited) return limited;
         return await handleChallenge(request, env);
       }
+      if (request.method === "POST" && path === "/v1/auth/session") {
+        const limited = enforceRateLimit(request, "authSession");
+        if (limited) return limited;
+        return await handleAuthSession(request, env);
+      }
       if (request.method === "POST" && path === "/v1/cosmetics/sync") {
         const limited = enforceRateLimit(request, "sync");
         if (limited) return limited;
@@ -61,6 +75,11 @@ export default {
         const limited = enforceRateLimit(request, "query");
         if (limited) return limited;
         return await handleQuery(request, env);
+      }
+      if (request.method === "GET" && path === "/v1/hypixel/catacombs") {
+        const limited = enforceRateLimit(request, "catacombs");
+        if (limited) return limited;
+        return await handleHypixelCatacombs(request, url, env);
       }
       return corsJson(404, { ok: false, error: "Not found" });
     } catch (_err) {
@@ -79,15 +98,22 @@ export default {
       .prepare("DELETE FROM players WHERE expires_at <= ?")
       .bind(now)
       .run();
+    try {
+      await env.COSMETICS_DB
+        .prepare("DELETE FROM hypixel_catacombs_cache WHERE expires_at <= ?")
+        .bind(now)
+        .run();
+    } catch {
+    }
   },
 };
 
-function enforceRateLimit(request, routeKey) {
+function enforceRateLimit(request, routeKey, customSubject = null) {
   const maxReqs = RATE_LIMITS[routeKey];
   if (!maxReqs) return null;
 
-  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-  const bucketKey = `${routeKey}:${ip}`;
+  const subject = customSubject || request.headers.get("CF-Connecting-IP") || "unknown";
+  const bucketKey = `${routeKey}:${subject}`;
   const now = Date.now();
 
   let entry = rateBuckets.get(bucketKey);
@@ -156,14 +182,11 @@ async function handleChallenge(request, env) {
   return corsJson(200, { ok: true, serverId, expiresInSec: CHALLENGE_TTL_SECONDS });
 }
 
-async function handleSync(request, env) {
-  const body = await readJsonSafe(request);
-  if (!body) return corsJson(400, { ok: false, error: "Invalid JSON" });
-
+async function authenticateRequestBody(request, body, env) {
   const uuid = normalizeCompactUuid(body.uuid);
   const username = typeof body.username === "string" ? body.username.trim() : "";
   if (!uuid || !NAME_RE.test(username)) {
-    return corsJson(400, { ok: false, error: "Invalid uuid or username" });
+    return { ok: false, response: corsJson(400, { ok: false, error: "Invalid uuid or username" }) };
   }
 
   let verifiedBy = "";
@@ -181,7 +204,7 @@ async function handleSync(request, env) {
   if (!verifiedBy) {
     const serverId = typeof body.serverId === "string" ? body.serverId.trim() : "";
     if (!serverId || serverId.length > 64) {
-      return corsJson(401, { ok: false, error: "Missing serverId or valid token" });
+      return { ok: false, response: corsJson(401, { ok: false, error: "Missing serverId or valid token" }) };
     }
 
     const now = Date.now();
@@ -191,22 +214,25 @@ async function handleSync(request, env) {
       .run();
 
     if (!consumed || !consumed.meta || consumed.meta.changes !== 1) {
-      return corsJson(401, { ok: false, error: "Challenge expired or invalid" });
+      return { ok: false, response: corsJson(401, { ok: false, error: "Challenge expired or invalid" }) };
     }
 
     if (body.cert && typeof body.challengeSignature === "string") {
       const certCheck = await verifyMojangCertificateAndChallenge(uuid, serverId, body.cert, body.challengeSignature);
       if (!certCheck.ok) {
-        return corsJson(403, { ok: false, error: certCheck.error });
+        return { ok: false, response: corsJson(403, { ok: false, error: certCheck.error }) };
       }
       verifiedBy = "mojang-cert";
     } else {
       const mojangCheck = await verifyMojangHasJoined(uuid, username, serverId);
       if (!mojangCheck.ok) {
-        return corsJson(403, {
+        return {
           ok: false,
-          error: `Mojang session verification failed (Mojang HTTP ${mojangCheck.status})`,
-        });
+          response: corsJson(403, {
+            ok: false,
+            error: `Mojang session verification failed (Mojang HTTP ${mojangCheck.status})`,
+          }),
+        };
       }
       verifiedBy = "mojang";
     }
@@ -215,8 +241,33 @@ async function handleSync(request, env) {
     }
   }
 
+  return { ok: true, uuid, username, verifiedBy, issuedToken };
+}
+
+async function handleAuthSession(request, env) {
+  const body = await readJsonSafe(request);
+  if (!body) return corsJson(400, { ok: false, error: "Invalid JSON" });
+
+  const auth = await authenticateRequestBody(request, body, env);
+  if (!auth.ok) return auth.response;
+
+  const resp = { ok: true, verifiedBy: auth.verifiedBy };
+  if (auth.issuedToken) {
+    resp.token = auth.issuedToken;
+    resp.expiresInSec = SESSION_TTL_SECONDS;
+  }
+  return corsJson(200, resp);
+}
+
+async function handleSync(request, env) {
+  const body = await readJsonSafe(request);
+  if (!body) return corsJson(400, { ok: false, error: "Invalid JSON" });
+
+  const auth = await authenticateRequestBody(request, body, env);
+  if (!auth.ok) return auth.response;
+
   const now = Date.now();
-  const record = buildSanitizedPlayerRecord(uuid, username, body, now);
+  const record = buildSanitizedPlayerRecord(auth.uuid, auth.username, body, now);
   const expiresAt = now + RECORD_TTL_SECONDS * 1000;
 
   await env.COSMETICS_DB
@@ -228,23 +279,661 @@ async function handleSync(request, env) {
          updated_at = excluded.updated_at,
          expires_at = excluded.expires_at`
     )
-    .bind(uuid, JSON.stringify(record), now, expiresAt)
+    .bind(auth.uuid, JSON.stringify(record), now, expiresAt)
     .run();
 
-  const resp = { ok: true, verifiedBy, player: record };
-  if (issuedToken) {
-    resp.token = issuedToken;
+  const resp = { ok: true, verifiedBy: auth.verifiedBy, player: record };
+  if (auth.issuedToken) {
+    resp.token = auth.issuedToken;
     resp.expiresInSec = SESSION_TTL_SECONDS;
   }
   return corsJson(200, resp);
+}
+
+async function handleHypixelCatacombs(request, url, env) {
+  if (!env.HMAC_SECRET) {
+    return corsJson(503, { ok: false, error: "Worker auth secret not configured" });
+  }
+
+  const authHeader = request.headers.get("Authorization") || "";
+  if (!authHeader.startsWith("Bearer ")) {
+    return corsJson(401, { ok: false, error: "Valid Wish session token required" });
+  }
+  const callerUuid = await verifyHmacToken(authHeader.slice(7).trim(), env.HMAC_SECRET);
+  if (!callerUuid) {
+    return corsJson(401, { ok: false, error: "Session token invalid or expired" });
+  }
+
+  const userLimited = enforceRateLimit(request, "catacombsUser", callerUuid);
+  if (userLimited) return userLimited;
+
+  const hypixelKey = typeof env.HYPIXEL_API_KEY === "string" ? env.HYPIXEL_API_KEY.trim() : "";
+  if (!hypixelKey) {
+    return corsJson(503, { ok: false, error: "Hypixel API key not configured on worker" });
+  }
+
+  const rawUuid = url.searchParams.get("uuid");
+  const rawName = url.searchParams.get("name");
+  let targetUuid = rawUuid ? normalizeCompactUuid(rawUuid) : null;
+  let targetUsername = typeof rawName === "string" ? rawName.trim() : "";
+
+  if (rawUuid && !targetUuid) {
+    return corsJson(400, { ok: false, error: "Invalid uuid parameter" });
+  }
+  if (!targetUuid && !NAME_RE.test(targetUsername)) {
+    return corsJson(400, { ok: false, error: "Missing valid name or uuid parameter" });
+  }
+
+  if (!targetUuid) {
+    const resolved = await resolveMinecraftUuidCached(targetUsername, env);
+    if (!resolved.ok) {
+      return corsJson(resolved.status, { ok: false, error: resolved.error });
+    }
+    targetUuid = resolved.uuid;
+    targetUsername = resolved.username;
+  }
+
+  const cataCacheKey = `cata:v3:${targetUuid}`;
+  const [cachedSummary, mayorXpBonusRatio] = await Promise.all([
+    readCatacombsCache(env, cataCacheKey),
+    getActiveMayorCatacombsBonus(env),
+  ]);
+  if (cachedSummary) {
+    if (cachedSummary.notFound) {
+      return corsJson(404, { ok: false, error: cachedSummary.error || "No SkyBlock dungeon data found" });
+    }
+    return corsJson(200, {
+      ok: true,
+      cached: true,
+      data: { ...cachedSummary.data, mayorXpBonusRatio },
+    });
+  }
+
+  let hypixelRes;
+  try {
+    hypixelRes = await fetch(`https://api.hypixel.net/v2/skyblock/profiles?uuid=${encodeURIComponent(targetUuid)}`, {
+      method: "GET",
+      headers: {
+        "API-Key": hypixelKey,
+        "User-Agent": "Wish-Cosmetics-Worker/1.1.8",
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(6000),
+    });
+  } catch {
+    return corsJson(502, { ok: false, error: "Failed to contact Hypixel API" });
+  }
+
+  if (hypixelRes.status === 429) {
+    const retryAfter = hypixelRes.headers.get("Retry-After") || "10";
+    return corsJson(429, { ok: false, error: "Hypixel API rate limit reached" }, { "Retry-After": retryAfter });
+  }
+  if (hypixelRes.status === 403) {
+    return corsJson(503, { ok: false, error: "Worker Hypixel API key rejected" });
+  }
+  if (hypixelRes.status !== 200) {
+    return corsJson(502, { ok: false, error: `Hypixel API returned HTTP ${hypixelRes.status}` });
+  }
+
+  const payload = await hypixelRes.json().catch(() => null);
+  if (!payload || payload.success !== true) {
+    return corsJson(502, { ok: false, error: "Invalid Hypixel API response" });
+  }
+
+  const summary = await extractHypixelCatacombsSummary(payload, targetUuid, targetUsername || targetUuid);
+  if (!summary) {
+    const err = `No SkyBlock Catacombs data found for ${targetUsername || targetUuid}`;
+    await writeCatacombsCache(env, cataCacheKey, { notFound: true, error: err }, CATACOMBS_NEGATIVE_CACHE_TTL_MS);
+    return corsJson(404, { ok: false, error: err });
+  }
+
+  await writeCatacombsCache(env, cataCacheKey, { notFound: false, data: summary }, CATACOMBS_CACHE_TTL_MS);
+  return corsJson(200, {
+    ok: true,
+    cached: false,
+    data: { ...summary, mayorXpBonusRatio },
+  });
+}
+
+async function resolveMinecraftUuidCached(username, env) {
+  const lower = username.toLowerCase();
+  const cacheKey = `uuid:${lower}`;
+  const cached = await readCatacombsCache(env, cacheKey);
+  if (cached && cached.uuid && cached.username) {
+    return { ok: true, uuid: cached.uuid, username: cached.username };
+  }
+
+  try {
+    const mojangRes = await fetch(`https://api.mojang.com/users/profiles/minecraft/${encodeURIComponent(username)}`, {
+      method: "GET",
+      headers: { "User-Agent": "Wish-Cosmetics-Worker/1.1.8", Accept: "application/json" },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (mojangRes.status === 200) {
+      const profile = await mojangRes.json().catch(() => null);
+      const compact = profile && typeof profile.id === "string" ? normalizeCompactUuid(profile.id) : null;
+      const canonical = profile && typeof profile.name === "string" ? profile.name.trim() : username;
+      if (compact) {
+        await writeCatacombsCache(env, cacheKey, { uuid: compact, username: canonical }, UUID_CACHE_TTL_MS);
+        return { ok: true, uuid: compact, username: canonical };
+      }
+    }
+    if (mojangRes.status === 404 || mojangRes.status === 204) {
+      return { ok: false, status: 404, error: `Minecraft player '${username}' not found` };
+    }
+  } catch {
+  }
+
+  try {
+    const pdbRes = await fetch(`https://playerdb.co/api/player/minecraft/${encodeURIComponent(username)}`, {
+      method: "GET",
+      headers: { "User-Agent": "Wish-Cosmetics-Worker/1.1.8", Accept: "application/json" },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (pdbRes.status === 200) {
+      const body = await pdbRes.json().catch(() => null);
+      const player = body?.data?.player;
+      const compact = player && typeof player.raw_id === "string" ? normalizeCompactUuid(player.raw_id) : null;
+      const canonical = player && typeof player.username === "string" ? player.username.trim() : username;
+      if (compact) {
+        await writeCatacombsCache(env, cacheKey, { uuid: compact, username: canonical }, UUID_CACHE_TTL_MS);
+        return { ok: true, uuid: compact, username: canonical };
+      }
+    }
+    if (pdbRes.status === 400 || pdbRes.status === 404 || pdbRes.status === 500) {
+      return { ok: false, status: 404, error: `Minecraft player '${username}' not found` };
+    }
+  } catch {
+  }
+
+  return { ok: false, status: 502, error: "Could not resolve Minecraft UUID" };
+}
+
+async function extractHypixelCatacombsSummary(root, compactUuid, username) {
+  const profiles = Array.isArray(root?.profiles) ? root.profiles : [];
+  if (profiles.length === 0) return null;
+
+  let chosenProfile = null;
+  let chosenMember = null;
+  let bestXp = -1;
+
+  for (const profile of profiles) {
+    if (!profile || typeof profile !== "object" || !profile.members || typeof profile.members !== "object") continue;
+    let member = profile.members[compactUuid];
+    if (!member) {
+      for (const [k, v] of Object.entries(profile.members)) {
+        if (normalizeCompactUuid(k) === compactUuid && v && typeof v === "object") {
+          member = v;
+          break;
+        }
+      }
+    }
+    if (!member || typeof member !== "object") continue;
+
+    if (profile.selected === true) {
+      chosenProfile = profile;
+      chosenMember = member;
+      break;
+    }
+    const xp = Number(member?.dungeons?.dungeon_types?.catacombs?.experience || 0);
+    if (!chosenProfile || xp > bestXp) {
+      chosenProfile = profile;
+      chosenMember = member;
+      bestXp = xp;
+    }
+  }
+
+  if (!chosenProfile || !chosenMember) return null;
+  const dungeonTypes = chosenMember?.dungeons?.dungeon_types;
+  if (!dungeonTypes || typeof dungeonTypes !== "object") return null;
+
+  const catacombs = dungeonTypes.catacombs;
+  const master = dungeonTypes.master_catacombs;
+  if (!catacombs && !master) return null;
+
+  const catacombsXp = Math.max(0, Number(catacombs?.experience || 0) || 0);
+  let highestRegularFloor = Number.isInteger(catacombs?.highest_tier_completed) ? catacombs.highest_tier_completed : -1;
+  let highestMasterFloor = Number.isInteger(master?.highest_tier_completed) ? master.highest_tier_completed : -1;
+
+  const completions = {};
+  highestRegularFloor = Math.max(highestRegularFloor, collectCompletions(catacombs?.tier_completions, false, completions));
+  highestMasterFloor = Math.max(highestMasterFloor, collectCompletions(master?.tier_completions, true, completions));
+
+  const gearBoosts = await detectGearCatacombsBoosts(chosenMember);
+  const bonzoShardLevel = extractEpicShardLevel(chosenMember, ["catacombs_explorer", "shard_bonzo", "bonzo", "e51"]);
+  const catacombsGraduateLevel = extractEpicShardLevel(chosenMember, ["catacombs_graduate", "shard_scarf", "scarf", "e54"]);
+
+  const playerClasses = chosenMember?.dungeons?.player_classes;
+  const classXp = {
+    archer: Math.max(0, Number(playerClasses?.archer?.experience || 0) || 0),
+    berserk: Math.max(0, Number(playerClasses?.berserk?.experience || 0) || 0),
+    healer: Math.max(0, Number(playerClasses?.healer?.experience || 0) || 0),
+    mage: Math.max(0, Number(playerClasses?.mage?.experience || 0) || 0),
+    tank: Math.max(0, Number(playerClasses?.tank?.experience || 0) || 0),
+  };
+
+  const perks = chosenMember?.player_data?.perks || chosenMember?.perks || {};
+  const classPerks = {
+    archer: clampPerkLevel(perks.toxophilite),
+    berserk: clampPerkLevel(perks.unbridled_rage),
+    healer: clampPerkLevel(perks.heart_of_gold),
+    mage: clampPerkLevel(perks.cold_efficiency),
+    tank: clampPerkLevel(perks.diamond_in_the_rough),
+  };
+
+  return {
+    uuid: compactUuid,
+    username,
+    profileName: typeof chosenProfile.cute_name === "string" ? chosenProfile.cute_name : "",
+    catacombsXp,
+    highestRegularFloor,
+    highestMasterFloor,
+    completions,
+    hasExpertRing: gearBoosts.hasExpertRing,
+    scarfAccessoryTier: gearBoosts.scarfAccessoryTier,
+    hecatombLevel: gearBoosts.hecatombLevel,
+    bonzoShardLevel,
+    catacombsGraduateLevel,
+    classXp,
+    classPerks,
+  };
+}
+
+const EPIC_SHARD_CUMULATIVE = [1, 2, 4, 6, 9, 12, 16, 20, 25, 32];
+
+function clampPerkLevel(raw) {
+  return Math.max(0, Math.min(5, Math.floor(Number(raw) || 0)));
+}
+
+function extractEpicShardLevel(member, candidateKeys) {
+  const stacks = member?.attributes?.stacks;
+  if (!stacks || typeof stacks !== "object") {
+    return 0;
+  }
+  let syphoned;
+  for (const key of candidateKeys) {
+    if (stacks[key] !== undefined) {
+      syphoned = stacks[key];
+      break;
+    }
+  }
+  if (syphoned === undefined) {
+    const keySet = new Set(candidateKeys);
+    for (const [k, v] of Object.entries(stacks)) {
+      if (keySet.has(k.toLowerCase())) {
+        syphoned = v;
+        break;
+      }
+    }
+  }
+  const count = Math.max(0, Math.floor(Number(syphoned) || 0));
+  let level = 0;
+  for (let i = 0; i < EPIC_SHARD_CUMULATIVE.length; i++) {
+    if (count >= EPIC_SHARD_CUMULATIVE[i]) {
+      level = i + 1;
+    } else {
+      break;
+    }
+  }
+  return level;
+}
+
+let cachedElectionBonus = null;
+let cachedElectionFetchedAt = 0;
+
+async function getActiveMayorCatacombsBonus(env) {
+  const now = Date.now();
+  if (cachedElectionBonus !== null && now - cachedElectionFetchedAt < ELECTION_CACHE_TTL_MS) {
+    return cachedElectionBonus;
+  }
+  const dbCached = await readCatacombsCache(env, "election:current");
+  if (dbCached && typeof dbCached.bonusRatio === "number") {
+    cachedElectionBonus = dbCached.bonusRatio;
+    cachedElectionFetchedAt = now;
+    return cachedElectionBonus;
+  }
+
+  let bonusRatio = 0;
+  try {
+    const res = await fetch("https://api.hypixel.net/v2/resources/skyblock/election", {
+      method: "GET",
+      headers: { "User-Agent": "Wish-Cosmetics-Worker/1.1.8", Accept: "application/json" },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (res.status === 200) {
+      const election = await res.json().catch(() => null);
+      bonusRatio = extractMayorSkillXpBonus(election);
+      cachedElectionBonus = bonusRatio;
+      cachedElectionFetchedAt = now;
+      await writeCatacombsCache(env, "election:current", { bonusRatio }, ELECTION_CACHE_TTL_MS);
+    }
+  } catch {
+  }
+  return bonusRatio;
+}
+
+function extractMayorSkillXpBonus(election) {
+  if (!election || election.success !== true || !election.mayor || typeof election.mayor !== "object") {
+    return 0;
+  }
+  const mayor = election.mayor;
+  const perks = Array.isArray(mayor.perks) ? [...mayor.perks] : [];
+  if (mayor.minister && mayor.minister.perk && typeof mayor.minister.perk === "object") {
+    perks.push(mayor.minister.perk);
+  }
+  for (const perk of perks) {
+    if (!perk || typeof perk !== "object") continue;
+    const name = typeof perk.name === "string" ? perk.name.toLowerCase() : "";
+    const desc = typeof perk.description === "string" ? perk.description.replace(/§./g, "").toLowerCase() : "";
+    if (name.includes("moar skillz") || (desc.includes("50%") && desc.includes("skill experience"))) {
+      return 0.50;
+    }
+  }
+  if (typeof mayor.name === "string" && mayor.name.trim().toLowerCase() === "derpy" && perks.length === 0) {
+    return 0.50;
+  }
+  return 0;
+}
+
+async function detectGearCatacombsBoosts(member) {
+  const result = { hasExpertRing: false, scarfAccessoryTier: 0, hecatombLevel: 0 };
+  if (!member || typeof member !== "object") return result;
+
+  const talismanB64 = member.inventory?.bag_contents?.talisman_bag?.data || member.talisman_bag?.data || "";
+  const armorB64 = member.inventory?.inv_armor?.data || member.inv_armor?.data || "";
+  const wardrobeB64 = member.inventory?.wardrobe_contents?.data || member.wardrobe_contents?.data || "";
+  const invB64 = member.inventory?.inv_contents?.data || member.inv_contents?.data || "";
+
+  const containers = [
+    { b64: talismanB64, checkAccessories: true, checkHecatomb: false },
+    { b64: armorB64, checkAccessories: false, checkHecatomb: true },
+    { b64: wardrobeB64, checkAccessories: false, checkHecatomb: true },
+    { b64: invB64, checkAccessories: true, checkHecatomb: true },
+  ];
+
+  await Promise.all(
+    containers.map(async ({ b64, checkAccessories, checkHecatomb }) => {
+      if (typeof b64 !== "string" || !b64) return;
+      const bytes = await decompressBase64GzipNbt(b64);
+      if (!bytes) return;
+      const found = scanSkyblockNbtItems(bytes);
+      if (checkAccessories) {
+        if (found.hasExpertRing) {
+          result.hasExpertRing = true;
+        }
+        if (found.scarfAccessoryTier > result.scarfAccessoryTier) {
+          result.scarfAccessoryTier = found.scarfAccessoryTier;
+        }
+      }
+      if (checkHecatomb && found.hecatombLevel > result.hecatombLevel) {
+        result.hecatombLevel = found.hecatombLevel;
+      }
+    })
+  );
+
+  return result;
+}
+
+async function decompressBase64GzipNbt(b64) {
+  const compressed = decodeBase64Bytes(b64);
+  if (!compressed || compressed.length === 0 || typeof DecompressionStream === "undefined") {
+    return null;
+  }
+  try {
+    const ds = new DecompressionStream("gzip");
+    const stream = new Blob([compressed]).stream().pipeThrough(ds);
+    const reader = stream.getReader();
+    const chunks = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > MAX_NBT_GZIP_DECOMPRESSED_BYTES) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+    const out = new Uint8Array(total);
+    let pos = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, pos);
+      pos += chunk.byteLength;
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function scanSkyblockNbtItems(bytes) {
+  const out = { hasExpertRing: false, scarfAccessoryTier: 0, hecatombLevel: 0 };
+  if (!(bytes instanceof Uint8Array) || bytes.length < 3) return out;
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const decoder = new TextDecoder("utf-8", { fatal: false });
+  const state = { offset: 0 };
+
+  function readU8() {
+    if (state.offset >= bytes.length) throw new Error("EOF");
+    return bytes[state.offset++];
+  }
+
+  function readU16() {
+    if (state.offset + 2 > bytes.length) throw new Error("EOF");
+    const v = view.getUint16(state.offset, false);
+    state.offset += 2;
+    return v;
+  }
+
+  function readI32() {
+    if (state.offset + 4 > bytes.length) throw new Error("EOF");
+    const v = view.getInt32(state.offset, false);
+    state.offset += 4;
+    return v;
+  }
+
+  function skipBytes(n) {
+    if (n < 0 || state.offset + n > bytes.length) throw new Error("EOF");
+    state.offset += n;
+  }
+
+  function readString() {
+    const len = readU16();
+    if (state.offset + len > bytes.length) throw new Error("EOF");
+    const str = decoder.decode(bytes.subarray(state.offset, state.offset + len));
+    state.offset += len;
+    return str;
+  }
+
+  function readNumberPayload(tagId) {
+    switch (tagId) {
+      case 1: {
+        const v = view.getInt8(state.offset);
+        state.offset += 1;
+        return v;
+      }
+      case 2: {
+        const v = view.getInt16(state.offset, false);
+        state.offset += 2;
+        return v;
+      }
+      case 3:
+        return readI32();
+      case 4: {
+        const v = Number(view.getBigInt64(state.offset, false));
+        state.offset += 8;
+        return v;
+      }
+      case 5: {
+        const v = view.getFloat32(state.offset, false);
+        state.offset += 4;
+        return v;
+      }
+      case 6: {
+        const v = view.getFloat64(state.offset, false);
+        state.offset += 8;
+        return v;
+      }
+      default:
+        return null;
+    }
+  }
+
+  function walkTagPayload(tagId, inExtraAttrs, inEnchants, depth) {
+    if (depth > 32) throw new Error("Depth");
+    switch (tagId) {
+      case 0:
+        return;
+      case 1:
+        skipBytes(1);
+        return;
+      case 2:
+        skipBytes(2);
+        return;
+      case 3:
+      case 5:
+        skipBytes(4);
+        return;
+      case 4:
+      case 6:
+        skipBytes(8);
+        return;
+      case 7: {
+        const len = readI32();
+        if (len > 0) skipBytes(len);
+        return;
+      }
+      case 8: {
+        const len = readU16();
+        skipBytes(len);
+        return;
+      }
+      case 9: {
+        const elemId = readU8();
+        const count = readI32();
+        for (let i = 0; i < count; i++) {
+          walkTagPayload(elemId, inExtraAttrs, inEnchants, depth + 1);
+        }
+        return;
+      }
+      case 10: {
+        while (true) {
+          const childId = readU8();
+          if (childId === 0) break;
+          const name = readString();
+          if (inExtraAttrs && name === "id" && childId === 8) {
+            const itemId = readString();
+            if (itemId === "CATACOMBS_EXPERT_RING") {
+              out.hasExpertRing = true;
+            } else if (itemId === "SCARF_GRIMOIRE") {
+              out.scarfAccessoryTier = Math.max(out.scarfAccessoryTier, 3);
+            } else if (itemId === "SCARF_THESIS") {
+              out.scarfAccessoryTier = Math.max(out.scarfAccessoryTier, 2);
+            } else if (itemId === "SCARF_STUDIES") {
+              out.scarfAccessoryTier = Math.max(out.scarfAccessoryTier, 1);
+            }
+          } else if (inEnchants && name === "hecatomb" && childId >= 1 && childId <= 6) {
+            const lvl = Math.max(0, Math.min(10, Math.floor(readNumberPayload(childId) || 0)));
+            if (lvl > out.hecatombLevel) {
+              out.hecatombLevel = lvl;
+            }
+          } else if (childId === 10) {
+            const nextExtra = name === "ExtraAttributes";
+            const nextEnchants = inExtraAttrs && name === "enchantments";
+            walkTagPayload(10, nextExtra, nextEnchants, depth + 1);
+          } else {
+            walkTagPayload(childId, inExtraAttrs, inEnchants, depth + 1);
+          }
+        }
+        return;
+      }
+      case 11: {
+        const len = readI32();
+        if (len > 0) skipBytes(len * 4);
+        return;
+      }
+      case 12: {
+        const len = readI32();
+        if (len > 0) skipBytes(len * 8);
+        return;
+      }
+      default:
+        throw new Error(`Unknown NBT tag ${tagId}`);
+    }
+  }
+
+  try {
+    const rootTag = readU8();
+    if (rootTag !== 10) return out;
+    readString();
+    walkTagPayload(10, false, false, 0);
+  } catch {
+  }
+  return out;
+}
+
+function collectCompletions(tierObj, isMaster, out) {
+  if (!tierObj || typeof tierObj !== "object") return -1;
+  let maxTier = -1;
+  for (const [rawKey, rawVal] of Object.entries(tierObj)) {
+    if (rawKey === "total") continue;
+    let tierStr = rawKey.toLowerCase().trim();
+    if (tierStr === "entrance") tierStr = "0";
+    else if (tierStr.startsWith("tier_")) tierStr = tierStr.slice(5);
+    const tier = Number(tierStr);
+    if (!Number.isInteger(tier) || tier < (isMaster ? 1 : 0) || tier > 7) continue;
+    const count = Math.floor(Number(rawVal) || 0);
+    if (count > 0) {
+      const floorKey = isMaster ? `m${tier}` : (tier === 0 ? "e" : `f${tier}`);
+      out[floorKey] = count;
+      if (tier > maxTier) maxTier = tier;
+    }
+  }
+  return maxTier;
+}
+
+async function readCatacombsCache(env, cacheKey) {
+  if (!env || !env.COSMETICS_DB) return null;
+  try {
+    const row = await env.COSMETICS_DB
+      .prepare("SELECT payload FROM hypixel_catacombs_cache WHERE cache_key = ? AND expires_at > ?")
+      .bind(cacheKey, Date.now())
+      .first();
+    if (!row || typeof row.payload !== "string") return null;
+    return JSON.parse(row.payload);
+  } catch {
+    return null;
+  }
+}
+
+async function writeCatacombsCache(env, cacheKey, value, ttlMs) {
+  if (!env || !env.COSMETICS_DB) return;
+  const now = Date.now();
+  try {
+    await env.COSMETICS_DB
+      .prepare(
+        `INSERT INTO hypixel_catacombs_cache (cache_key, payload, updated_at, expires_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(cache_key) DO UPDATE SET
+           payload = excluded.payload,
+           updated_at = excluded.updated_at,
+           expires_at = excluded.expires_at`
+      )
+      .bind(cacheKey, JSON.stringify(value), now, now + ttlMs)
+      .run();
+  } catch {
+  }
 }
 
 function buildSanitizedPlayerRecord(uuid, username, body, now) {
   const record = {
     uuid: formatDashedUuid(uuid),
     username,
-    wing: clampCosmeticId(body.wing),
-    halo: clampCosmeticId(body.halo),
+    wing: clampCosmeticId(body.wing !== undefined ? body.wing : body.back),
+    halo: clampCosmeticId(body.halo !== undefined ? body.halo : body.hat),
     particle: clampCosmeticId(body.particle),
     cosmeticColor: normalizeColor(body.cosmeticColor),
     updatedAt: now,
@@ -264,7 +953,17 @@ function buildSanitizedPlayerRecord(uuid, username, body, now) {
   if (scaleZ !== undefined) record.scaleZ = scaleZ;
   const spinSpeedY = clampOptionalNum(body.spinSpeedY, -20.0, 20.0);
   if (spinSpeedY !== undefined) record.spinSpeedY = spinSpeedY;
+  const remoteBack = normalizeRemoteCosmeticId(body.remoteBack);
+  if (remoteBack !== undefined) record.remoteBack = remoteBack;
+  const remoteHat = normalizeRemoteCosmeticId(body.remoteHat);
+  if (remoteHat !== undefined) record.remoteHat = remoteHat;
   return record;
+}
+
+function normalizeRemoteCosmeticId(raw) {
+  if (typeof raw !== "string") return undefined;
+  const cleaned = raw.trim().toLowerCase();
+  return REMOTE_COSMETIC_ID_RE.test(cleaned) ? cleaned : undefined;
 }
 
 async function handleQuery(request, env) {
@@ -547,7 +1246,7 @@ function formatDashedUuid(compact) {
 function clampCosmeticId(val) {
   const n = Number(val);
   if (!Number.isInteger(n) || n < 0) return 0;
-  return Math.min(10, n);
+  return Math.min(12, n);
 }
 
 function normalizeColor(raw) {

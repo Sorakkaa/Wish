@@ -3,6 +3,10 @@ package com.wish.client;
 import com.wish.client.command.WishCommands;
 import com.wish.client.config.ModConfig;
 import com.wish.client.features.AutomatonManager;
+import com.wish.client.features.Calca50Calculator;
+import com.wish.client.features.CalcataCalculator;
+import com.wish.client.features.CalmCalculator;
+import com.wish.client.features.CalcataManager;
 import com.wish.client.features.DungeonLagTracker;
 import com.wish.client.features.FunChatCommands;
 import com.wish.client.features.GhostBlockManager;
@@ -55,11 +59,12 @@ public class WishClient implements ClientModInitializer {
 		UpdateManager.checkForUpdates();
 		com.wish.client.color.CustomPlayerManager.init();
 		com.wish.client.features.cosmetic.CosmeticSyncManager.init();
+		com.wish.client.features.cosmetic.remote.RemoteCosmeticManager.init();
 		GhostBlockManager.init();
 		AutomatonManager.init();
 		com.wish.client.features.visual.LyricsManager.init();
 		LevelRenderEvents.COLLECT_SUBMITS.register(LyricsRenderer::renderWorld);
-		LevelRenderEvents.AFTER_TRANSLUCENT_TERRAIN.register(CatPawTrailManager::renderWorld);
+		LevelRenderEvents.END_MAIN.register(CatPawTrailManager::renderWorld);
 
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> WishCommands.register(dispatcher));
 
@@ -97,6 +102,7 @@ public class WishClient implements ClientModInitializer {
 			com.wish.client.features.cosmetic.CosmeticSyncManager.onDisconnect();
 			UpdateManager.onDisconnect(client, handler != null ? handler.getConnection() : null);
 			LyricsRenderer.onDisconnect();
+			com.wish.client.features.visual.WeatherSimulationEngine.onDisconnect();
 			CatPawTrailManager.reset();
 			SkyblockDetector.reset();
 			AutomatonManager.onDisconnect();
@@ -105,6 +111,7 @@ public class WishClient implements ClientModInitializer {
 			PrecursorCityLocator.reset();
 			SlayerCarryManager.reset();
 			com.wish.client.features.SlayerOwnBossTracker.INSTANCE.reset();
+			CalcataManager.reset();
 			DungeonLagTracker.forceEndRun();
 			JerryModeManager.deactivate();
 			SorakaModeManager.deactivate();
@@ -133,6 +140,21 @@ public class WishClient implements ClientModInitializer {
 				if (prefix.equals("/pc ") && !ModConfig.INSTANCE.enablePc) return;
 				if (prefix.equals("/gc ") && !ModConfig.INSTANCE.enableGc) return;
 				MusicManager.fetchAndSendSongWithDelay(prefix);
+			} else if (CalcataCalculator.containsCalcataCommand(lower) && ModConfig.INSTANCE.enableCalcata) {
+				String prefix = ChatUtils.getChatPrefix(lower);
+				if (isChannelEnabled(prefix)) {
+					CalcataManager.handleChatCommand(message, prefix);
+				}
+			} else if (Calca50Calculator.containsCalca50Command(lower) && ModConfig.INSTANCE.enableCalca50) {
+				String prefix = ChatUtils.getChatPrefix(lower);
+				if (isChannelEnabled(prefix)) {
+					CalcataManager.handleCalca50ChatCommand(message, prefix);
+				}
+			} else if (CalmCalculator.containsCalmCommand(lower) && ModConfig.INSTANCE.enableCalm) {
+				String prefix = ChatUtils.getChatPrefix(lower);
+				if (isChannelEnabled(prefix)) {
+					CalcataManager.handleCalmChatCommand(message, prefix);
+				}
 			}
 			FunChatCommands.checkFunCommands(lower, message);
 		});
@@ -198,6 +220,24 @@ public class WishClient implements ClientModInitializer {
 					MusicManager.fetchAndSendSongWithDelay("/gc ");
 				} else if (prefix.equals("/ac ") && ModConfig.INSTANCE.enableAc) {
 					MusicManager.fetchAndSendSongWithDelay("/ac ");
+				}
+			} else if (CalcataCalculator.containsCalcataCommand(lower)) {
+				if (!ModConfig.INSTANCE.enableCalcata) return;
+				String prefix = ChatUtils.getChatPrefix(lower);
+				if (isInboundChannelEnabled(prefix)) {
+					CalcataManager.handleChatCommand(text, prefix);
+				}
+			} else if (Calca50Calculator.containsCalca50Command(lower)) {
+				if (!ModConfig.INSTANCE.enableCalca50) return;
+				String prefix = ChatUtils.getChatPrefix(lower);
+				if (isInboundChannelEnabled(prefix)) {
+					CalcataManager.handleCalca50ChatCommand(text, prefix);
+				}
+			} else if (CalmCalculator.containsCalmCommand(lower)) {
+				if (!ModConfig.INSTANCE.enableCalm) return;
+				String prefix = ChatUtils.getChatPrefix(lower);
+				if (isInboundChannelEnabled(prefix)) {
+					CalcataManager.handleCalmChatCommand(text, prefix);
 				}
 			} else {
 				FunChatCommands.checkFunCommands(lower, text);
@@ -291,6 +331,19 @@ public class WishClient implements ClientModInitializer {
 				}
 			}
 		});
+	}
+
+	private static boolean isInboundChannelEnabled(String prefix) {
+		return (prefix.equals("/pc ") && ModConfig.INSTANCE.enablePc)
+				|| (prefix.equals("/gc ") && ModConfig.INSTANCE.enableGc)
+				|| (prefix.equals("/ac ") && ModConfig.INSTANCE.enableAc);
+	}
+
+	private static boolean isChannelEnabled(String prefix) {
+		if (prefix.equals("/ac ")) return ModConfig.INSTANCE.enableAc;
+		if (prefix.equals("/pc ")) return ModConfig.INSTANCE.enablePc;
+		if (prefix.equals("/gc ")) return ModConfig.INSTANCE.enableGc;
+		return true;
 	}
 
 	private static String sanitizeForServerChat(String msg) {

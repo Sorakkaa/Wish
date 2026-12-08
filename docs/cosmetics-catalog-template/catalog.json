@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "cosmetics": [
+    {
+      "id": "star_crown",
+      "name": "Starlight Crown",
+      "slot": "hat",
+      "anchor": "head",
+      "color": "#FFD147",
+      "modelUrl": "models/star_crown.geo.json",
+      "textureUrl": "textures/star_crown.png",
+      "scale": 1.0,
+      "offset": [0.0, 0.0, 0.0],
+      "animation": {
+        "type": "float",
+        "speed": 1.0,
+        "amplitude": 0.04
+      }
+    }
+  ]
+}

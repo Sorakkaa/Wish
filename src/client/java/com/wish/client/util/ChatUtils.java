@@ -4,13 +4,20 @@ import com.wish.client.config.ModConfig;
 import com.wish.client.features.SkyblockDetector;
 import net.minecraft.client.Minecraft;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class ChatUtils {
 
     private static final Pattern BRACKETS_PATTERN = Pattern.compile("\\[.*?\\]");
     private static final Pattern WHITESPACE_PATTERN = Pattern.compile("\\s+");
+    private static volatile String cachedSpoofKey = "";
+    private static volatile Pattern cachedFullSpoofPattern = null;
+    private static volatile List<Pattern> cachedWordSpoofPatterns = Collections.emptyList();
 
     private ChatUtils() {}
 
@@ -56,5 +63,37 @@ public final class ChatUtils {
             return words[words.length - 1];
         }
         return null;
+    }
+
+    public static String replaceSpoofedName(String text, String myName) {
+        if (text == null || myName == null || myName.isEmpty()) {
+            return text;
+        }
+        String spoof = (ModConfig.INSTANCE.spoofedName != null) ? ModConfig.INSTANCE.spoofedName.trim() : "";
+        if (spoof.isEmpty() || spoof.equalsIgnoreCase(myName)) {
+            return text;
+        }
+        if (!spoof.equals(cachedSpoofKey)) {
+            cachedFullSpoofPattern = Pattern.compile("(?i)" + Pattern.quote(spoof));
+            String[] words = WHITESPACE_PATTERN.split(spoof);
+            if (words.length > 1) {
+                List<Pattern> wordPatterns = new ArrayList<>();
+                for (String w : words) {
+                    if (w.length() >= 3) {
+                        wordPatterns.add(Pattern.compile("(?i)\\b" + Pattern.quote(w) + "\\b"));
+                    }
+                }
+                cachedWordSpoofPatterns = List.copyOf(wordPatterns);
+            } else {
+                cachedWordSpoofPatterns = Collections.emptyList();
+            }
+            cachedSpoofKey = spoof;
+        }
+        String quotedReplacement = Matcher.quoteReplacement(myName);
+        String result = cachedFullSpoofPattern != null ? cachedFullSpoofPattern.matcher(text).replaceAll(quotedReplacement) : text;
+        for (Pattern wp : cachedWordSpoofPatterns) {
+            result = wp.matcher(result).replaceAll(quotedReplacement);
+        }
+        return result;
     }
 }

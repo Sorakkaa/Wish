@@ -366,7 +366,6 @@ public class SlayerCarryManager {
         });
     }
 
-
     public static String getTrackedBossOwner(Entity entity) {
         if (trackedPlayers.isEmpty() || entity == null || !entity.hasCustomName()) return null;
         var customNameComp = entity.getCustomName();

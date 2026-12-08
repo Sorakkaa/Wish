@@ -146,12 +146,20 @@ public class NameColorManager {
     private static final AtomicLong TARGET_CACHE_VERSION = new AtomicLong(0L);
     private static volatile ComponentTargetSnapshot cachedComponentTargets = null;
     private static volatile AnimatedTargetSnapshot cachedAnimatedTargets = null;
+    private static final ComponentColorizeCache COLORIZE_CACHE = new ComponentColorizeCache();
+    private static final Object COLORIZE_CONTEXT_LOCK = new Object();
+    private static volatile TargetCacheKey colorizeContextKey = null;
     private static final ThreadLocal<StringBuilder> ANIMATED_LINE_SB = ThreadLocal.withInitial(() -> new StringBuilder(128));
+    private static final ThreadLocal<boolean[]> USED_TIME_ANIM = ThreadLocal.withInitial(() -> new boolean[1]);
 
     public static void invalidateTargetCache() {
         TARGET_CACHE_VERSION.incrementAndGet();
         cachedComponentTargets = null;
         cachedAnimatedTargets = null;
+        synchronized (COLORIZE_CONTEXT_LOCK) {
+            colorizeContextKey = null;
+            COLORIZE_CACHE.invalidateAll();
+        }
     }
 
     private record TargetCacheKey(
@@ -208,7 +216,8 @@ public class NameColorManager {
             TargetCacheKey key,
             List<String> targetNames,
             Map<String, String> nameToColor,
-            Map<String, String> aliasToCanonicalLower
+            Map<String, String> aliasToCanonicalLower,
+            ComponentTargetIndex targetIndex
     ) {}
 
     private record AnimatedTargetSnapshot(TargetCacheKey key, List<AnimTarget> targets) {}
@@ -261,6 +270,27 @@ public class NameColorManager {
         return colorizeText(component, isChat, isTab, isScoreboard, !(isChat || isTab || isScoreboard));
     }
 
+    private static int resolveColorizeCacheEpoch(Minecraft mc, int cosMode) {
+        long version = TARGET_CACHE_VERSION.get();
+        long wrVersion = WordReplacerManager.getVersion();
+        ModConfig cfg = ModConfig.INSTANCE;
+        UUID localUuid = resolveLocalUuid(mc);
+        String localName = resolveLocalName(mc);
+
+        TargetCacheKey existing = colorizeContextKey;
+        if (existing != null && existing.matches(version, wrVersion, cosMode, cfg, localUuid, localName)) {
+            return COLORIZE_CACHE.getEpoch();
+        }
+        synchronized (COLORIZE_CONTEXT_LOCK) {
+            existing = colorizeContextKey;
+            if (existing == null || !existing.matches(version, wrVersion, cosMode, cfg, localUuid, localName)) {
+                colorizeContextKey = TargetCacheKey.capture(version, wrVersion, cosMode, mc);
+                COLORIZE_CACHE.invalidateAll();
+            }
+            return COLORIZE_CACHE.getEpoch();
+        }
+    }
+
     public static net.minecraft.network.chat.Component colorizeText(
             net.minecraft.network.chat.Component component,
             boolean isChat,
@@ -272,17 +302,40 @@ public class NameColorManager {
         if ("wish:tab".equals(component.getStyle().getInsertion())) {
             return component;
         }
+
+        boolean canUseCache = !isChat
+                && !WordReplacerManager.isBypassed()
+                && !WordReplacerManager.isAlreadyReplaced();
+        int cacheEpoch = 0;
+        int cacheFlags = 0;
+        if (canUseCache) {
+            cacheEpoch = resolveColorizeCacheEpoch(getMinecraftOrNull(), ModConfig.INSTANCE.cosmeticVisibility);
+            cacheFlags = (isTab ? 4 : 0) | (isScoreboard ? 2 : 0) | (allowBadge ? 1 : 0);
+            net.minecraft.network.chat.Component cached = COLORIZE_CACHE.lookup(component, cacheFlags, cacheEpoch);
+            if (cached != null) {
+                return cached;
+            }
+        }
+
         if (!isTab && containsTabMarker(component)) {
+            if (canUseCache) {
+                COLORIZE_CACHE.put(component, cacheFlags, component, cacheEpoch);
+            }
             return component;
         }
         try {
+            boolean[] usedTimeAnim = USED_TIME_ANIM.get();
+            usedTimeAnim[0] = false;
             net.minecraft.network.chat.Component wrReplaced = WordReplacerManager.replaceComponent(component);
-            boolean effectiveAllowBadge = allowBadge && !isChat && !isTab && !isScoreboard && !containsBadgeComponent(wrReplaced);
-            net.minecraft.network.chat.Component result = modifyComponent(wrReplaced, isChat, isTab, isScoreboard, effectiveAllowBadge);
+            net.minecraft.network.chat.Component result = modifyComponent(wrReplaced, isChat, isTab, isScoreboard, allowBadge, usedTimeAnim);
+            net.minecraft.network.chat.Component finalResult = result;
             if (isTab && result != null && result != component) {
-                return result.copy().withStyle(result.getStyle().withInsertion("wish:tab"));
+                finalResult = result.copy().withStyle(result.getStyle().withInsertion("wish:tab"));
             }
-            return result;
+            if (canUseCache && finalResult != null && !usedTimeAnim[0]) {
+                COLORIZE_CACHE.put(component, cacheFlags, finalResult, cacheEpoch);
+            }
+            return finalResult;
         } catch (Exception e) {
             LOGGER.error("[Wish] Error in colorizeText", e);
             return component;
@@ -345,6 +398,9 @@ public class NameColorManager {
         return net.minecraft.network.chat.Component.literal(c).withStyle(badgeStyle);
     }
     private static String getLastColors(String text) {
+        if (text == null || (text.indexOf('\u00A7') == -1 && text.indexOf('&') == -1)) {
+            return "";
+        }
         StringBuilder colors = new StringBuilder();
         for (int i = 0; i < text.length() - 1; i++) {
             if (text.charAt(i) == '\u00A7' || text.charAt(i) == '&') {
@@ -645,7 +701,6 @@ public class NameColorManager {
     }
 
     private static ComponentTargetSnapshot getOrBuildComponentTargets(Minecraft mc, int cosMode) {
-        CustomPlayerManager.syncLiveBindings(mc, false);
         long version = TARGET_CACHE_VERSION.get();
         long wrVersion = WordReplacerManager.getVersion();
         ModConfig cfg = ModConfig.INSTANCE;
@@ -653,6 +708,13 @@ public class NameColorManager {
         String localName = resolveLocalName(mc);
 
         ComponentTargetSnapshot existing = cachedComponentTargets;
+        if (existing != null && existing.key().matches(version, wrVersion, cosMode, cfg, localUuid, localName)) {
+            return existing;
+        }
+
+        CustomPlayerManager.syncLiveBindings(mc, false);
+        version = TARGET_CACHE_VERSION.get();
+        existing = cachedComponentTargets;
         if (existing != null && existing.key().matches(version, wrVersion, cosMode, cfg, localUuid, localName)) {
             return existing;
         }
@@ -723,11 +785,13 @@ public class NameColorManager {
         }
 
         targetNames.sort((a, b) -> Integer.compare(b.length(), a.length()));
+        List<String> immutableTargets = List.copyOf(targetNames);
         ComponentTargetSnapshot rebuilt = new ComponentTargetSnapshot(
                 TargetCacheKey.capture(version, wrVersion, cosMode, mc),
-                List.copyOf(targetNames),
+                immutableTargets,
                 Map.copyOf(nameToColor),
-                Map.copyOf(aliasToCanonicalLower)
+                Map.copyOf(aliasToCanonicalLower),
+                ComponentTargetIndex.compile(immutableTargets)
         );
         cachedComponentTargets = rebuilt;
         return rebuilt;
@@ -738,7 +802,8 @@ public class NameColorManager {
             boolean isChat,
             boolean isTab,
             boolean isScoreboard,
-            boolean allowBadge) {
+            boolean allowBadge,
+            boolean[] usedTimeAnim) {
         if (component == null) return null;
 
         int cosMode = ModConfig.INSTANCE.cosmeticVisibility;
@@ -751,7 +816,11 @@ public class NameColorManager {
         if (snapshot.targetNames().isEmpty()) {
             return ComponentTextMatcher.stripMiniMessageFromComponent(component);
         }
+        if (!snapshot.targetIndex().mightMatchAnyTargetOrTag(component, isTab, FONT_BADGES)) {
+            return component;
+        }
 
+        boolean effectiveAllowBadge = allowBadge && !isChat && !isTab && !isScoreboard && !containsBadgeComponent(component);
         return recursivelyModify(
                 component,
                 snapshot.targetNames(),
@@ -760,8 +829,77 @@ public class NameColorManager {
                 isChat,
                 isTab,
                 isScoreboard,
-                allowBadge
+                effectiveAllowBadge,
+                usedTimeAnim
         );
+    }
+
+    private static boolean containsPossessiveMarker(String s) {
+        if (s == null || s.length() < 2) {
+            return false;
+        }
+        int idx = s.indexOf('\'');
+        while (idx != -1 && idx + 1 < s.length()) {
+            char next = s.charAt(idx + 1);
+            if (next == 's' || next == 'S') {
+                return true;
+            }
+            idx = s.indexOf('\'', idx + 1);
+        }
+        return false;
+    }
+
+    private static boolean endsWithIgnoreCase(String text, String suffix) {
+        int tLen = text.length();
+        int sLen = suffix.length();
+        return tLen >= sLen && text.regionMatches(true, tLen - sLen, suffix, 0, sLen);
+    }
+
+    private static boolean anySiblingMayHavePossessive(java.util.List<net.minecraft.network.chat.Component> siblings) {
+        for (int i = 1, n = siblings.size(); i < n; i++) {
+            net.minecraft.network.chat.Component sib = siblings.get(i);
+            if (sib != null && containsPossessiveMarker(sib.getString())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String stripSectionCodesIfPresent(String text) {
+        if (text == null || text.indexOf('\u00A7') == -1) {
+            return text;
+        }
+        return COLOR_CODE_PATTERN.matcher(text).replaceAll("");
+    }
+
+    private static String stripKnownTitlePrefix(String cleanBefore) {
+        if (cleanBefore.endsWith("˚˖❀ ")) return cleanBefore.substring(0, cleanBefore.length() - 4);
+        if (cleanBefore.endsWith("˚˖❀")) return cleanBefore.substring(0, cleanBefore.length() - 3);
+        if (cleanBefore.endsWith("Bismillah ")) return cleanBefore.substring(0, cleanBefore.length() - 10);
+        if (cleanBefore.endsWith("Bismillah")) return cleanBefore.substring(0, cleanBefore.length() - 9);
+        if (cleanBefore.endsWith("✪ ")) return cleanBefore.substring(0, cleanBefore.length() - 2);
+        if (cleanBefore.endsWith("✪")) return cleanBefore.substring(0, cleanBefore.length() - 1);
+        if (cleanBefore.endsWith("☠⚔⚔ Death ")) return cleanBefore.substring(0, cleanBefore.length() - "☠⚔⚔ Death ".length());
+        if (cleanBefore.endsWith("☠⚔⚔ Death")) return cleanBefore.substring(0, cleanBefore.length() - "☠⚔⚔ Death".length());
+        return cleanBefore;
+    }
+
+    private static final String[] KNOWN_AFTER_SUFFIXES = {
+            " the mistress", " the mistres", " the collapser", " the collapse",
+            " les tenebres", "les tenebres", " surgeon ⚔⚔☠", "surgeon ⚔⚔☠",
+            " fluk", "fluk", " ✪", "✪"
+    };
+
+    private static String stripKnownTitleSuffix(String after) {
+        if (after.isEmpty()) {
+            return after;
+        }
+        for (String suffix : KNOWN_AFTER_SUFFIXES) {
+            if (after.length() >= suffix.length() && after.regionMatches(true, 0, suffix, 0, suffix.length())) {
+                return after.substring(suffix.length());
+            }
+        }
+        return after;
     }
 
     private static void mergePossessiveAcrossSiblings(java.util.List<net.minecraft.network.chat.Component> siblings, java.util.List<String> targetNames) {
@@ -769,19 +907,21 @@ public class NameColorManager {
             net.minecraft.network.chat.Component cur = siblings.get(i);
             net.minecraft.network.chat.Component next = siblings.get(i + 1);
             if (cur == null || next == null) continue;
-            String curText = cur.getString();
             String nextText = next.getString();
-            if (curText == null || nextText == null) continue;
-            String cleanCur = COLOR_CODE_PATTERN.matcher(curText).replaceAll("").trim();
-            String cleanNext = COLOR_CODE_PATTERN.matcher(nextText).replaceAll("").trim();
+            if (!containsPossessiveMarker(nextText)) continue;
+            String curText = cur.getString();
+            if (curText == null) continue;
+            String cleanNext = stripSectionCodesIfPresent(nextText).trim();
+            if (!cleanNext.startsWith("'s") && !cleanNext.startsWith("'S")) continue;
+            String cleanCur = stripSectionCodesIfPresent(curText).trim();
             boolean matchesName = false;
             for (String tName : targetNames) {
-                if (cleanCur.equalsIgnoreCase(tName) || cleanCur.toLowerCase().endsWith(tName.toLowerCase())) {
+                if (cleanCur.equalsIgnoreCase(tName) || endsWithIgnoreCase(cleanCur, tName)) {
                     matchesName = true;
                     break;
                 }
             }
-            if (matchesName && (cleanNext.startsWith("'s") || cleanNext.startsWith("'S"))) {
+            if (matchesName) {
                 int sIdx = nextText.indexOf("'s");
                 if (sIdx == -1) sIdx = nextText.indexOf("'S");
                 if (sIdx != -1) {
@@ -814,7 +954,8 @@ public class NameColorManager {
             boolean isChat,
             boolean isTab,
             boolean isScoreboard,
-            boolean allowBadge) {
+            boolean allowBadge,
+            boolean[] usedTimeAnim) {
         if (component == null) return null;
         if ("wish:tab".equals(component.getStyle().getInsertion())) return component;
 
@@ -823,15 +964,18 @@ public class NameColorManager {
 
         java.util.List<net.minecraft.network.chat.Component> rawSiblings = component.getSiblings();
         boolean hasSiblings = !rawSiblings.isEmpty();
-        java.util.List<net.minecraft.network.chat.Component> originalSiblings = hasSiblings
-                ? new java.util.ArrayList<>(rawSiblings)
-                : java.util.List.of();
+        java.util.List<net.minecraft.network.chat.Component> originalSiblings = rawSiblings;
+        boolean copiedSiblings = false;
 
         net.minecraft.network.chat.ComponentContents coalesceContents = component.getContents();
         boolean coalescedChanged = false;
         String coalescedSelfText = null;
         if (hasSiblings) {
-            mergePossessiveAcrossSiblings(originalSiblings, targetNames);
+            if (rawSiblings.size() > 1 && anySiblingMayHavePossessive(rawSiblings)) {
+                originalSiblings = new java.util.ArrayList<>(rawSiblings);
+                copiedSiblings = true;
+                mergePossessiveAcrossSiblings(originalSiblings, targetNames);
+            }
             String selfRawForCoalesce = (coalesceContents instanceof net.minecraft.network.chat.contents.PlainTextContents plainForCoalesce)
                     ? plainForCoalesce.text()
                     : null;
@@ -844,34 +988,36 @@ public class NameColorManager {
                 coalescedChanged = true;
                 coalescedSelfText = coalesceResult.selfText();
                 originalSiblings = new java.util.ArrayList<>(coalesceResult.siblings());
+                copiedSiblings = true;
             }
         }
 
         var contents = component.getContents();
         if (contents instanceof net.minecraft.network.chat.contents.TranslatableContents trans) {
             Object[] args = trans.getArgs();
-            Object[] newArgs = new Object[args.length];
-            boolean argsChanged = false;
+            Object[] newArgs = null;
             for (int i = 0; i < args.length; i++) {
                 Object arg = args[i];
                 if (arg instanceof net.minecraft.network.chat.Component argComp) {
-                    net.minecraft.network.chat.Component modifiedArg = recursivelyModify(argComp, targetNames, nameToColor, aliasToCanonicalLower, isChat, isTab, isScoreboard, allowBadge);
-                    newArgs[i] = modifiedArg;
-                    if (modifiedArg != argComp) argsChanged = true;
+                    net.minecraft.network.chat.Component modifiedArg = recursivelyModify(argComp, targetNames, nameToColor, aliasToCanonicalLower, isChat, isTab, isScoreboard, allowBadge, usedTimeAnim);
+                    if (modifiedArg != argComp) {
+                        if (newArgs == null) {
+                            newArgs = args.clone();
+                        }
+                        newArgs[i] = modifiedArg;
+                    }
                 } else if (arg instanceof String argStr) {
                     net.minecraft.network.chat.Component argComp = net.minecraft.network.chat.Component.literal(argStr);
-                    net.minecraft.network.chat.Component modifiedArg = recursivelyModify(argComp, targetNames, nameToColor, aliasToCanonicalLower, isChat, isTab, isScoreboard, allowBadge);
+                    net.minecraft.network.chat.Component modifiedArg = recursivelyModify(argComp, targetNames, nameToColor, aliasToCanonicalLower, isChat, isTab, isScoreboard, allowBadge, usedTimeAnim);
                     if (modifiedArg != argComp) {
+                        if (newArgs == null) {
+                            newArgs = args.clone();
+                        }
                         newArgs[i] = modifiedArg;
-                        argsChanged = true;
-                    } else {
-                        newArgs[i] = argStr;
                     }
-                } else {
-                    newArgs[i] = arg;
                 }
             }
-            if (argsChanged) {
+            if (newArgs != null) {
                 selfChanged = true;
                 newSelf = net.minecraft.network.chat.Component.translatable(trans.getKey(), newArgs).withStyle(component.getStyle());
             }
@@ -885,23 +1031,29 @@ public class NameColorManager {
                 if (!originalSiblings.isEmpty()) {
                     net.minecraft.network.chat.Component firstChild = originalSiblings.get(0);
                     String firstStr = firstChild.getString();
-                    String cleanFirst = COLOR_CODE_PATTERN.matcher(firstStr).replaceAll("").trim();
-                    if (cleanFirst.startsWith("'s") || cleanFirst.startsWith("'S")) {
-                        String cleanRaw = COLOR_CODE_PATTERN.matcher(rawText).replaceAll("").trim();
-                        for (String tName : targetNames) {
-                            if (cleanRaw.equalsIgnoreCase(tName) || cleanRaw.toLowerCase().endsWith(tName.toLowerCase())) {
-                                int sIdx = firstStr.indexOf("'s");
-                                if (sIdx == -1) sIdx = firstStr.indexOf("'S");
-                                if (sIdx != -1) {
-                                    rawText += firstStr.substring(sIdx, sIdx + 2);
-                                    String rem = firstStr.substring(sIdx + 2);
-                                    net.minecraft.network.chat.MutableComponent newFirst = net.minecraft.network.chat.Component.literal(rem).withStyle(firstChild.getStyle());
-                                    for (net.minecraft.network.chat.Component ch : firstChild.getSiblings()) {
-                                        newFirst.append(ch);
+                    if (containsPossessiveMarker(firstStr)) {
+                        String cleanFirst = stripSectionCodesIfPresent(firstStr).trim();
+                        if (cleanFirst.startsWith("'s") || cleanFirst.startsWith("'S")) {
+                            String cleanRaw = stripSectionCodesIfPresent(rawText).trim();
+                            for (String tName : targetNames) {
+                                if (cleanRaw.equalsIgnoreCase(tName) || endsWithIgnoreCase(cleanRaw, tName)) {
+                                    int sIdx = firstStr.indexOf("'s");
+                                    if (sIdx == -1) sIdx = firstStr.indexOf("'S");
+                                    if (sIdx != -1) {
+                                        rawText += firstStr.substring(sIdx, sIdx + 2);
+                                        String rem = firstStr.substring(sIdx + 2);
+                                        net.minecraft.network.chat.MutableComponent newFirst = net.minecraft.network.chat.Component.literal(rem).withStyle(firstChild.getStyle());
+                                        for (net.minecraft.network.chat.Component ch : firstChild.getSiblings()) {
+                                            newFirst.append(ch);
+                                        }
+                                        if (!copiedSiblings) {
+                                            originalSiblings = new java.util.ArrayList<>(originalSiblings);
+                                            copiedSiblings = true;
+                                        }
+                                        originalSiblings.set(0, newFirst);
                                     }
-                                    originalSiblings.set(0, newFirst);
+                                    break;
                                 }
-                                break;
                             }
                         }
                     }
@@ -935,99 +1087,70 @@ public class NameColorManager {
                         String before = spanMatch.before();
                         String plainTrailingColors = getLastColors(before);
 
-                        String cleanBefore = TRAILING_COLOR_CODE_PATTERN.matcher(before).replaceAll("");
+                        String cleanBefore = before.indexOf('\u00A7') != -1
+                                ? TRAILING_COLOR_CODE_PATTERN.matcher(before).replaceAll("")
+                                : before;
                         String after = spanMatch.after();
-                        String afterNoLeadColors = LEADING_COLOR_CODE_PATTERN.matcher(after).replaceFirst("");
-                            if (afterNoLeadColors.startsWith("'s") || afterNoLeadColors.startsWith("'S")) {
-                                originalCaseName += afterNoLeadColors.substring(0, 2);
-                                after = afterNoLeadColors.substring(2);
-                            }
+                        String afterNoLeadColors = after.indexOf('\u00A7') != -1
+                                ? LEADING_COLOR_CODE_PATTERN.matcher(after).replaceFirst("")
+                                : after;
+                        if (afterNoLeadColors.startsWith("'s") || afterNoLeadColors.startsWith("'S")) {
+                            originalCaseName += afterNoLeadColors.substring(0, 2);
+                            after = afterNoLeadColors.substring(2);
+                        }
 
-                            boolean isCustomUser = customData != null;
-                            boolean badgeEnabled = isCustomUser && customData.badge();
-                            boolean addBadge = allowBadge && badgeEnabled && !isChat && !isTab && !isScoreboard;
-                            String badgeCode = (customData != null && customData.badgeIcon() != null) ? customData.badgeIcon() : "\uE001";
+                        boolean isCustomUser = customData != null;
+                        boolean badgeEnabled = isCustomUser && customData.badge();
+                        boolean addBadge = allowBadge && badgeEnabled && !isChat && !isTab && !isScoreboard;
+                        String badgeCode = (customData != null && customData.badgeIcon() != null) ? customData.badgeIcon() : "\uE001";
 
-                            if (addBadge || isTab || isChat || isScoreboard) {
-                                cleanBefore = cleanBefore.replace("\uE001 ", "").replace("\uE001", "")
-                                        .replace("\uE002 ", "").replace("\uE002", "");
-                            }
+                        if ((addBadge || isTab || isChat || isScoreboard)
+                                && (cleanBefore.indexOf('\uE001') != -1 || cleanBefore.indexOf('\uE002') != -1)) {
+                            cleanBefore = cleanBefore.replace("\uE001 ", "").replace("\uE001", "")
+                                    .replace("\uE002 ", "").replace("\uE002", "");
+                        }
 
-                            if (cleanBefore.endsWith("˚˖❀ ")) {
-                                cleanBefore = cleanBefore.substring(0, cleanBefore.length() - 4);
-                            } else if (cleanBefore.endsWith("˚˖❀")) {
-                                cleanBefore = cleanBefore.substring(0, cleanBefore.length() - 3);
-                            } else if (cleanBefore.endsWith("Bismillah ")) {
-                                cleanBefore = cleanBefore.substring(0, cleanBefore.length() - 10);
-                            } else if (cleanBefore.endsWith("Bismillah")) {
-                                cleanBefore = cleanBefore.substring(0, cleanBefore.length() - 9);
-                            } else if (cleanBefore.endsWith("✪ ")) {
-                                cleanBefore = cleanBefore.substring(0, cleanBefore.length() - 2);
-                            } else if (cleanBefore.endsWith("✪")) {
-                                cleanBefore = cleanBefore.substring(0, cleanBefore.length() - 1);
-                            } else if (cleanBefore.endsWith("☠⚔⚔ Death ")) {
-                                cleanBefore = cleanBefore.substring(0, cleanBefore.length() - "☠⚔⚔ Death ".length());
-                            } else if (cleanBefore.endsWith("☠⚔⚔ Death")) {
-                                cleanBefore = cleanBefore.substring(0, cleanBefore.length() - "☠⚔⚔ Death".length());
-                            }
+                        cleanBefore = stripKnownTitlePrefix(cleanBefore);
+                        after = stripKnownTitleSuffix(after);
 
-                            String afterLower = after.toLowerCase();
-                            if (afterLower.startsWith(" the mistress")) {
-                                after = after.substring(" the mistress".length());
-                            } else if (afterLower.startsWith(" the mistres")) {
-                                after = after.substring(" the mistres".length());
-                            } else if (afterLower.startsWith(" the collapser")) {
-                                after = after.substring(" the collapser".length());
-                            } else if (afterLower.startsWith(" the collapse")) {
-                                after = after.substring(" the collapse".length());
-                            } else if (afterLower.startsWith(" les tenebres")) {
-                                after = after.substring(" les tenebres".length());
-                            } else if (afterLower.startsWith("les tenebres")) {
-                                after = after.substring("les tenebres".length());
-                            } else if (afterLower.startsWith(" surgeon ⚔⚔☠")) {
-                                after = after.substring(" surgeon ⚔⚔☠".length());
-                            } else if (afterLower.startsWith("surgeon ⚔⚔☠")) {
-                                after = after.substring("surgeon ⚔⚔☠".length());
-                            } else if (afterLower.startsWith(" fluk")) {
-                                after = after.substring(" fluk".length());
-                            } else if (afterLower.startsWith("fluk")) {
-                                after = after.substring("fluk".length());
-                            } else if (afterLower.startsWith(" ✪")) {
-                                after = after.substring(" ✪".length());
-                            } else if (afterLower.startsWith("✪")) {
-                                after = after.substring("✪".length());
-                            }
-
-                            String normHex = normalizeHex(colorCode);
-                            String finalBefore = cleanBefore;
-                            int effectiveFont = isLocal
-                                    ? (ModConfig.INSTANCE.pseudoFont != 0 ? ModConfig.INSTANCE.pseudoFont : (isCustomUser ? customData.font() : 0))
-                                    : (isCustomUser ? customData.font() : 0);
-                            boolean keepBold = (effectiveFont & 1) != 0;
-                            boolean keepItalic = (effectiveFont & 2) != 0;
+                        String normHex = normalizeHex(colorCode);
+                        String finalBefore = cleanBefore;
+                        int effectiveFont = isLocal
+                                ? (ModConfig.INSTANCE.pseudoFont != 0 ? ModConfig.INSTANCE.pseudoFont : (isCustomUser ? customData.font() : 0))
+                                : (isCustomUser ? customData.font() : 0);
+                        boolean keepBold = (effectiveFont & 1) != 0;
+                        boolean keepItalic = (effectiveFont & 2) != 0;
+                        if (finalBefore.indexOf('\u00A7') != -1) {
                             if (!keepBold) finalBefore = BOLD_CODE_PATTERN.matcher(finalBefore).replaceAll("");
                             if (!keepItalic) finalBefore = ITALIC_CODE_PATTERN.matcher(finalBefore).replaceAll("");
-                            String finalAfter = after;
+                        }
+                        String finalAfter = after;
+                        if (finalAfter.indexOf('\u00A7') != -1) {
                             if (!keepBold) finalAfter = BOLD_CODE_PATTERN.matcher(finalAfter).replaceAll("");
                             if (!keepItalic) finalAfter = ITALIC_CODE_PATTERN.matcher(finalAfter).replaceAll("");
+                        }
 
-                            if (colorCode == null || colorCode.isEmpty() || "PLAIN".equalsIgnoreCase(colorCode)) {
-                                net.minecraft.network.chat.MutableComponent builder = createLiteral("");
-                                appendPrefixAndBadge(builder, finalBefore, addBadge, badgeCode);
-                                net.minecraft.network.chat.Style st = applyTrailingLegacyColors(net.minecraft.network.chat.Style.EMPTY, plainTrailingColors, keepBold, keepItalic);
-                                st = applyCustomFont(st, canonicalLower);
-                                builder.append(createLiteral(originalCaseName).withStyle(st));
-                                if (!finalAfter.isEmpty()) builder.append(createLiteral(finalAfter));
-                                newSelf = builder.withStyle(component.getStyle());
-                            } else {
-
+                        if (colorCode == null || colorCode.isEmpty() || "PLAIN".equalsIgnoreCase(colorCode)) {
+                            net.minecraft.network.chat.MutableComponent builder = createLiteral("");
+                            appendPrefixAndBadge(builder, finalBefore, addBadge, badgeCode);
+                            net.minecraft.network.chat.Style st = applyTrailingLegacyColors(net.minecraft.network.chat.Style.EMPTY, plainTrailingColors, keepBold, keepItalic);
+                            st = applyCustomFont(st, canonicalLower);
+                            builder.append(createLiteral(originalCaseName).withStyle(st));
+                            if (!finalAfter.isEmpty()) builder.append(createLiteral(finalAfter));
+                            newSelf = builder.withStyle(component.getStyle());
+                        } else {
                             double playerAnimSpeed = normalizeAnimSpeed(
                                     (isCustomUser && customData.animSpeed() > 0)
                                             ? customData.animSpeed()
                                             : ModConfig.INSTANCE.pseudoAnimationSpeed);
 
                             if (isAnimatedColorCode(colorCode)) {
-                                String cleanAnimatedName = BOLD_OR_ITALIC_CODE_PATTERN.matcher(originalCaseName).replaceAll("");
+                                if (usedTimeAnim != null && isTimeVaryingColorCode(colorCode)) {
+                                    usedTimeAnim[0] = true;
+                                }
+                                String cleanAnimatedName = originalCaseName.indexOf('\u00A7') != -1
+                                        ? BOLD_OR_ITALIC_CODE_PATTERN.matcher(originalCaseName).replaceAll("")
+                                        : originalCaseName;
                                 net.minecraft.network.chat.MutableComponent builder = createLiteral("");
                                 appendPrefixAndBadge(builder, finalBefore, addBadge, badgeCode);
                                 appendAnimatedNameCharacters(
@@ -1046,7 +1169,9 @@ public class NameColorManager {
                                     net.minecraft.network.chat.TextColor tc = net.minecraft.network.chat.TextColor.fromRgb(hexInt);
                                     net.minecraft.network.chat.MutableComponent builder = createLiteral("");
                                     appendPrefixAndBadge(builder, finalBefore, addBadge, badgeCode);
-                                    String justName = BOLD_OR_ITALIC_CODE_PATTERN.matcher(originalCaseName).replaceAll("");
+                                    String justName = originalCaseName.indexOf('\u00A7') != -1
+                                            ? BOLD_OR_ITALIC_CODE_PATTERN.matcher(originalCaseName).replaceAll("")
+                                            : originalCaseName;
                                     net.minecraft.network.chat.Style st = applyCustomFont(net.minecraft.network.chat.Style.EMPTY.withColor(tc), canonicalLower);
                                     builder.append(createLiteral(justName).withStyle(st));
                                     if (!finalAfter.isEmpty()) builder.append(createLiteral(finalAfter));
@@ -1058,88 +1183,117 @@ public class NameColorManager {
                                     net.minecraft.network.chat.TextColor tc = net.minecraft.network.chat.TextColor.fromLegacyFormat(fmt);
                                     net.minecraft.network.chat.MutableComponent builder = createLiteral("");
                                     appendPrefixAndBadge(builder, finalBefore, addBadge, badgeCode);
-                                    String justName = BOLD_OR_ITALIC_CODE_PATTERN.matcher(originalCaseName).replaceAll("");
+                                    String justName = originalCaseName.indexOf('\u00A7') != -1
+                                            ? BOLD_OR_ITALIC_CODE_PATTERN.matcher(originalCaseName).replaceAll("")
+                                            : originalCaseName;
                                     net.minecraft.network.chat.Style st = applyCustomFont(net.minecraft.network.chat.Style.EMPTY.withColor(tc), canonicalLower);
                                     builder.append(createLiteral(justName).withStyle(st));
                                     if (!finalAfter.isEmpty()) builder.append(createLiteral(finalAfter));
                                     newSelf = builder.withStyle(component.getStyle());
                                 }
                             }
-                            }
-                        } else if (!text.equals(rawText)) {
-                            selfChanged = true;
-                            newSelf = createLiteral(text).withStyle(component.getStyle());
                         }
+                    } else if (!text.equals(rawText)) {
+                        selfChanged = true;
+                        newSelf = createLiteral(text).withStyle(component.getStyle());
                     }
                 }
             }
+        }
         if (originalSiblings.isEmpty() && !coalescedChanged) {
             return selfChanged ? newSelf : component;
         }
 
-        java.util.List<net.minecraft.network.chat.Component> newSiblings = new java.util.ArrayList<>(originalSiblings.size());
         boolean siblingsChanged = coalescedChanged;
-
-        for (int i = 0; i < originalSiblings.size() - 1; i++) {
-            net.minecraft.network.chat.Component curSib = originalSiblings.get(i);
-            net.minecraft.network.chat.Component nextSib = originalSiblings.get(i + 1);
-            if (curSib.getContents() instanceof net.minecraft.network.chat.contents.PlainTextContents curPlain
-                    && nextSib.getContents() instanceof net.minecraft.network.chat.contents.PlainTextContents nextPlain) {
-                String curStr = curPlain.text();
-                String nextStr = nextPlain.text();
-                String cleanNext = COLOR_CODE_PATTERN.matcher(nextStr).replaceAll("");
-                if (cleanNext.startsWith("'s") || cleanNext.startsWith("'S")) {
-                    String cleanCur = COLOR_CODE_PATTERN.matcher(curStr).replaceAll("").trim();
-                    boolean matchesTarget = false;
-                    for (String tName : targetNames) {
-                        if (cleanCur.equalsIgnoreCase(tName) || cleanCur.toLowerCase(java.util.Locale.ROOT).endsWith(tName.toLowerCase(java.util.Locale.ROOT))) {
-                            matchesTarget = true;
-                            break;
-                        }
+        if (originalSiblings.size() > 1) {
+            for (int i = 0; i < originalSiblings.size() - 1; i++) {
+                net.minecraft.network.chat.Component curSib = originalSiblings.get(i);
+                net.minecraft.network.chat.Component nextSib = originalSiblings.get(i + 1);
+                if (curSib.getContents() instanceof net.minecraft.network.chat.contents.PlainTextContents curPlain
+                        && nextSib.getContents() instanceof net.minecraft.network.chat.contents.PlainTextContents nextPlain) {
+                    String nextStr = nextPlain.text();
+                    if (!containsPossessiveMarker(nextStr)) {
+                        continue;
                     }
-                    if (matchesTarget) {
-                        int sIdx = nextStr.indexOf("'s");
-                        if (sIdx == -1) sIdx = nextStr.indexOf("'S");
-                        if (sIdx != -1) {
-                            net.minecraft.network.chat.MutableComponent mergedCur = createLiteral(curStr + nextStr.substring(sIdx, sIdx + 2)).withStyle(curSib.getStyle());
-                            for (net.minecraft.network.chat.Component ch : curSib.getSiblings()) mergedCur.append(ch);
-                            net.minecraft.network.chat.MutableComponent trimmedNext = createLiteral(nextStr.substring(sIdx + 2)).withStyle(nextSib.getStyle());
-                            for (net.minecraft.network.chat.Component ch : nextSib.getSiblings()) trimmedNext.append(ch);
-                            originalSiblings.set(i, mergedCur);
-                            originalSiblings.set(i + 1, trimmedNext);
-                            siblingsChanged = true;
+                    String cleanNext = stripSectionCodesIfPresent(nextStr);
+                    if (cleanNext.startsWith("'s") || cleanNext.startsWith("'S")) {
+                        String curStr = curPlain.text();
+                        String cleanCur = stripSectionCodesIfPresent(curStr).trim();
+                        boolean matchesTarget = false;
+                        for (String tName : targetNames) {
+                            if (cleanCur.equalsIgnoreCase(tName) || endsWithIgnoreCase(cleanCur, tName)) {
+                                matchesTarget = true;
+                                break;
+                            }
+                        }
+                        if (matchesTarget) {
+                            int sIdx = nextStr.indexOf("'s");
+                            if (sIdx == -1) sIdx = nextStr.indexOf("'S");
+                            if (sIdx != -1) {
+                                net.minecraft.network.chat.MutableComponent mergedCur = createLiteral(curStr + nextStr.substring(sIdx, sIdx + 2)).withStyle(curSib.getStyle());
+                                for (net.minecraft.network.chat.Component ch : curSib.getSiblings()) mergedCur.append(ch);
+                                net.minecraft.network.chat.MutableComponent trimmedNext = createLiteral(nextStr.substring(sIdx + 2)).withStyle(nextSib.getStyle());
+                                for (net.minecraft.network.chat.Component ch : nextSib.getSiblings()) trimmedNext.append(ch);
+                                if (!copiedSiblings) {
+                                    originalSiblings = new java.util.ArrayList<>(originalSiblings);
+                                    copiedSiblings = true;
+                                }
+                                originalSiblings.set(i, mergedCur);
+                                originalSiblings.set(i + 1, trimmedNext);
+                                siblingsChanged = true;
+                            }
                         }
                     }
                 }
             }
         }
 
-        for (net.minecraft.network.chat.Component sibling : originalSiblings) {
-            if (isTab && containsBadgeComponent(sibling) && FONT_BADGES.equals(sibling.getStyle().getFont())) {
+        java.util.List<net.minecraft.network.chat.Component> newSiblings = null;
+        for (int i = 0, n = originalSiblings.size(); i < n; i++) {
+            net.minecraft.network.chat.Component sibling = originalSiblings.get(i);
+            if (isTab && FONT_BADGES.equals(sibling.getStyle().getFont()) && containsBadgeComponent(sibling)) {
+                if (newSiblings == null) {
+                    newSiblings = new java.util.ArrayList<>(n);
+                    for (int j = 0; j < i; j++) {
+                        newSiblings.add(originalSiblings.get(j));
+                    }
+                }
                 siblingsChanged = true;
                 continue;
             }
-            net.minecraft.network.chat.Component modifiedSibling = recursivelyModify(sibling, targetNames, nameToColor, aliasToCanonicalLower, isChat, isTab, isScoreboard, allowBadge);
-            newSiblings.add(modifiedSibling);
+            net.minecraft.network.chat.Component modifiedSibling = recursivelyModify(sibling, targetNames, nameToColor, aliasToCanonicalLower, isChat, isTab, isScoreboard, allowBadge, usedTimeAnim);
+            if (modifiedSibling != sibling && newSiblings == null) {
+                newSiblings = new java.util.ArrayList<>(n);
+                for (int j = 0; j < i; j++) {
+                    newSiblings.add(originalSiblings.get(j));
+                }
+            }
+            if (newSiblings != null) {
+                newSiblings.add(modifiedSibling);
+            }
             if (modifiedSibling != sibling) {
                 siblingsChanged = true;
             }
         }
 
-        if (allowBadge && siblingsChanged && newSiblings.size() > 1) {
-            reorderBadgeInSiblings(newSiblings);
+        java.util.List<net.minecraft.network.chat.Component> finalSiblings = newSiblings != null ? newSiblings : originalSiblings;
+        if (allowBadge && siblingsChanged && finalSiblings.size() > 1) {
+            if (newSiblings == null) {
+                finalSiblings = new java.util.ArrayList<>(originalSiblings);
+            }
+            reorderBadgeInSiblings(finalSiblings);
         }
 
         if (selfChanged) {
             net.minecraft.network.chat.MutableComponent result = (net.minecraft.network.chat.MutableComponent) newSelf;
-            for (net.minecraft.network.chat.Component s : newSiblings) {
+            for (net.minecraft.network.chat.Component s : finalSiblings) {
                 result.append(s);
             }
             return result;
         } else if (siblingsChanged) {
             net.minecraft.network.chat.MutableComponent result = component.copy();
             result.getSiblings().clear();
-            for (net.minecraft.network.chat.Component s : newSiblings) {
+            for (net.minecraft.network.chat.Component s : finalSiblings) {
                 result.append(s);
             }
             return result;
@@ -1152,16 +1306,29 @@ public class NameColorManager {
         return (rawSpeed > 0.0 && Double.isFinite(rawSpeed)) ? rawSpeed : 1.0;
     }
 
+    private static boolean startsWithIgnoreCase(String s, String prefix) {
+        return s.length() >= prefix.length() && s.regionMatches(true, 0, prefix, 0, prefix.length());
+    }
+
     private static boolean isAnimatedColorCode(String colorCode) {
         if (colorCode == null || colorCode.isEmpty()) {
             return false;
         }
-        String upper = colorCode.toUpperCase(Locale.ROOT);
-        return "CHROMA".equals(upper)
-                || upper.startsWith("GRADIENT")
-                || upper.startsWith("WAVE")
-                || upper.startsWith("BREATHE")
-                || upper.startsWith("BLINK");
+        return "CHROMA".equalsIgnoreCase(colorCode)
+                || startsWithIgnoreCase(colorCode, "GRADIENT")
+                || startsWithIgnoreCase(colorCode, "WAVE")
+                || startsWithIgnoreCase(colorCode, "BREATHE")
+                || startsWithIgnoreCase(colorCode, "BLINK");
+    }
+
+    private static boolean isTimeVaryingColorCode(String colorCode) {
+        if (colorCode == null || colorCode.isEmpty()) {
+            return false;
+        }
+        return "CHROMA".equalsIgnoreCase(colorCode)
+                || startsWithIgnoreCase(colorCode, "WAVE")
+                || startsWithIgnoreCase(colorCode, "BREATHE")
+                || startsWithIgnoreCase(colorCode, "BLINK");
     }
 
     private static void appendAnimatedNameCharacters(
@@ -1214,13 +1381,12 @@ public class NameColorManager {
         if (colorCode == null || colorCode.isEmpty()) {
             return -1;
         }
-        String upper = colorCode.toUpperCase(Locale.ROOT);
         long scaledTime = (long) (nowMs * normalizeAnimSpeed(animSpeed));
         float ratio = charCount <= 1
                 ? 0.0f
                 : Math.max(0.0f, Math.min(1.0f, (float) charIndex / (charCount - 1)));
 
-        if ("CHROMA".equals(upper)) {
+        if ("CHROMA".equalsIgnoreCase(colorCode)) {
             float hue = (((scaledTime % 3000L) / 3000.0f) + ratio) % 1.0f;
             if (hue < 0.0f) {
                 hue += 1.0f;
@@ -1228,21 +1394,25 @@ public class NameColorManager {
             return ColorUtils.hsbToRgb(hue, 1.0f, 1.0f) & 0x00FFFFFF;
         }
 
-        boolean isGrad = upper.startsWith("GRADIENT");
-        boolean isWave = upper.startsWith("WAVE");
-        boolean isBreathe = upper.startsWith("BREATHE");
-        boolean isBlink = upper.startsWith("BLINK");
+        boolean isGrad = startsWithIgnoreCase(colorCode, "GRADIENT");
+        boolean isWave = !isGrad && startsWithIgnoreCase(colorCode, "WAVE");
+        boolean isBreathe = !isGrad && !isWave && startsWithIgnoreCase(colorCode, "BREATHE");
+        boolean isBlink = !isGrad && !isWave && !isBreathe && startsWithIgnoreCase(colorCode, "BLINK");
         if (!isGrad && !isWave && !isBreathe && !isBlink) {
             return -1;
         }
 
         String normHex1 = normalizeHex(defaultHex1);
         String normHex2 = normalizeHex(defaultHex2);
-        if (colorCode.contains(":")) {
-            String[] parts = colorCode.split(":");
-            if (parts.length >= 3) {
-                String p1 = normalizeHex(parts[1]);
-                String p2 = normalizeHex(parts[2]);
+        int firstColon = colorCode.indexOf(':');
+        if (firstColon != -1) {
+            int secondColon = colorCode.indexOf(':', firstColon + 1);
+            if (secondColon != -1) {
+                int thirdColon = colorCode.indexOf(':', secondColon + 1);
+                String p1 = normalizeHex(colorCode.substring(firstColon + 1, secondColon));
+                String p2 = normalizeHex(thirdColon == -1
+                        ? colorCode.substring(secondColon + 1)
+                        : colorCode.substring(secondColon + 1, thirdColon));
                 if (p1 != null) normHex1 = p1;
                 if (p2 != null) normHex2 = p2;
             }

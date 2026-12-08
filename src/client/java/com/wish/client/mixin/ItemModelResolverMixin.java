@@ -15,7 +15,9 @@ public class ItemModelResolverMixin {
 
     @Unique
     private static ItemStack wish$resolveStack(ItemStack stack) {
-        if (CustomModelManager.bypassReplacement) return stack;
+        if (stack == null || stack.isEmpty() || !CustomModelManager.hasActiveVisualOverrides()) {
+            return stack;
+        }
         Minecraft mc = Minecraft.getInstance();
         if (mc.gui != null && mc.gui.screen() instanceof WishModelScreen) {
             return stack;

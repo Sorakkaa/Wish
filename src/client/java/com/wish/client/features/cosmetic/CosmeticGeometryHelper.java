@@ -1,5 +1,6 @@
 package com.wish.client.features.cosmetic;
 
+import com.mojang.blaze3d.ProjectionType;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -319,7 +320,7 @@ final class CosmeticGeometryHelper {
         camRight.set(1.0f, 0.0f, 0.0f);
         camUp.set(0.0f, 1.0f, 0.0f);
         try {
-            if (RenderSystem.outputColorTextureOverride != null) {
+            if (RenderSystem.getProjectionType() == ProjectionType.ORTHOGRAPHIC) {
                 return;
             }
             Minecraft mc = Minecraft.getInstance();

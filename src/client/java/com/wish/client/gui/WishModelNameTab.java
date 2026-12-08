@@ -8,7 +8,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 public final class WishModelNameTab {
 
@@ -278,7 +278,7 @@ public final class WishModelNameTab {
             return true;
         }
 
-        if (key == GLFW.GLFW_KEY_BACKSPACE) {
+        if (key == InputConstants.KEY_BACKSPACE) {
             if (allSelected) {
                 updateDraft("", 0);
             } else if (cursorPos > 0 && !nameDraft.isEmpty()) {
@@ -287,7 +287,7 @@ public final class WishModelNameTab {
             }
             return true;
         }
-        if (key == GLFW.GLFW_KEY_DELETE) {
+        if (key == InputConstants.KEY_DELETE) {
             if (allSelected) {
                 updateDraft("", 0);
             } else if (cursorPos < nameDraft.length()) {
@@ -296,27 +296,27 @@ public final class WishModelNameTab {
             }
             return true;
         }
-        if (key == GLFW.GLFW_KEY_LEFT) {
+        if (key == InputConstants.KEY_LEFT) {
             allSelected = false;
             cursorPos = Math.max(0, cursorPos - 1);
             return true;
         }
-        if (key == GLFW.GLFW_KEY_RIGHT) {
+        if (key == InputConstants.KEY_RIGHT) {
             allSelected = false;
             cursorPos = Math.min(nameDraft.length(), cursorPos + 1);
             return true;
         }
-        if (key == GLFW.GLFW_KEY_HOME) {
+        if (key == InputConstants.KEY_HOME) {
             allSelected = false;
             cursorPos = 0;
             return true;
         }
-        if (key == GLFW.GLFW_KEY_END) {
+        if (key == InputConstants.KEY_END) {
             allSelected = false;
             cursorPos = nameDraft.length();
             return true;
         }
-        if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER || key == GLFW.GLFW_KEY_ESCAPE) {
+        if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER || key == InputConstants.KEY_ESCAPE) {
             inputFocused = false;
             allSelected = false;
             return true;

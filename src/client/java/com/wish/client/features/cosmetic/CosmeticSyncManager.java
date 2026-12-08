@@ -85,6 +85,7 @@ public final class CosmeticSyncManager {
     private static final AtomicBoolean uploadPending = new AtomicBoolean(false);
     private static final AtomicBoolean queryInProgress = new AtomicBoolean(false);
     private static final Object SCHED_LOCK = new Object();
+    private static final Object SESSION_AUTH_LOCK = new Object();
 
     private static ScheduledFuture<?> pendingDebounceTask;
     private static volatile String sessionToken;
@@ -123,6 +124,9 @@ public final class CosmeticSyncManager {
         }
     }
 
+    private record MojangProofResult(boolean ok, String serverId, MojangCertificateProof certProof, String errorDetail) {
+    }
+
     private CosmeticSyncManager() {
     }
 
@@ -144,6 +148,10 @@ public final class CosmeticSyncManager {
 
     public static void init() {
         CosmeticLocalPeerSync.ensureStarted();
+    }
+
+    public static String getSyncEndpointUrl() {
+        return resolveEndpointUrl();
     }
 
     private static String resolveEndpointUrl() {
@@ -308,37 +316,22 @@ public final class CosmeticSyncManager {
                     return;
                 }
 
-                String clientNonce = generateRandomNonceHex();
-                String serverId = requestChallengeServerId(endpoint, compactUuid, clientNonce);
-                if (serverId == null) {
+                MojangProofResult proofResult = acquireMojangProof(mc, endpoint, compactUuid, accessToken);
+                if (!proofResult.ok()) {
                     uploadRetryNeeded = true;
                     uploadSucceeded = false;
-                    recordUploadBackoff("Sync server unreachable");
+                    recordUploadBackoff(proofResult.errorDetail());
                     return;
                 }
 
-                MojangCertificateProof certProof = buildCertificateProof(mc, compactUuid, serverId);
-                if (certProof == null) {
-                    int mojangStatus = joinMojangSession(accessToken, compactUuid, serverId);
-                    if (mojangStatus != 204 && mojangStatus != 200) {
-                        uploadRetryNeeded = true;
-                        uploadSucceeded = false;
-                        String msg = mojangStatus > 0
-                                ? "Mojang session failed (HTTP " + mojangStatus + ")"
-                                : "Mojang session join failed";
-                        WishClient.LOGGER.warn("[Wish] Cosmetic sync {}", msg);
-                        recordUploadBackoff(msg);
-                        return;
-                    }
-                    Thread.sleep(MOJANG_PROPAGATION_DELAY_MS);
-                }
-
-                SyncUploadResult syncResult = postSyncPayload(endpoint, null, compactUuid, serverId, certProof, localRecord);
+                SyncUploadResult syncResult = postSyncPayload(
+                        endpoint, null, compactUuid, proofResult.serverId(), proofResult.certProof(), localRecord
+                );
                 if (syncResult.ok()) {
                     clearUploadBackoff();
                     uploadRetryNeeded = false;
                     uploadSucceeded = true;
-                    uploadStatus = certProof != null ? "Synced (Mojang cert)" : "Synced (Mojang verified)";
+                    uploadStatus = proofResult.certProof() != null ? "Synced (Mojang cert)" : "Synced (Mojang verified)";
                 } else {
                     uploadRetryNeeded = true;
                     uploadSucceeded = false;
@@ -631,22 +624,111 @@ public final class CosmeticSyncManager {
                 return SyncUploadResult.failure(detail);
             }
             JsonObject obj = HttpClientUtils.parseJsonObject(resp.body());
-            if (obj != null && obj.has("token") && obj.get("token").isJsonPrimitive()) {
-                String tok = obj.get("token").getAsString().trim();
-                long ttlSec = obj.has("expiresInSec") && obj.get("expiresInSec").isJsonPrimitive()
-                        ? obj.get("expiresInSec").getAsLong()
-                        : 3600L;
-                if (!tok.isEmpty()) {
-                    sessionToken = tok;
-                    sessionTokenUuid = parseFlexibleUuid(compactUuid);
-                    sessionTokenExpiresAtMs = System.currentTimeMillis() + Math.max(60L, ttlSec - 30L) * 1000L;
-                }
-            }
+            storeSessionTokenFromResponse(obj, compactUuid);
             return SyncUploadResult.SUCCESS;
         } catch (Exception e) {
             String msg = e.getClass().getSimpleName() + (e.getMessage() != null ? ": " + e.getMessage() : "");
             WishClient.LOGGER.warn("[Wish] Cosmetic sync upload exception: {}", msg);
             return SyncUploadResult.failure("Upload error (" + e.getClass().getSimpleName() + ")");
+        }
+    }
+
+    public static String ensureSessionTokenBlocking(boolean forceRefresh) {
+        String endpoint = resolveEndpointUrl();
+        if (endpoint == null) {
+            return null;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        User user = mc != null ? mc.getUser() : null;
+        if (user == null || user.getProfileId() == null || user.getName() == null) {
+            return null;
+        }
+        UUID uuid = user.getProfileId();
+        synchronized (SESSION_AUTH_LOCK) {
+            if (!forceRefresh) {
+                String cached = getValidSessionToken(uuid);
+                if (cached != null) {
+                    return cached;
+                }
+            } else {
+                invalidateSessionToken();
+            }
+            String accessToken = user.getAccessToken();
+            if (accessToken == null || accessToken.isBlank() || accessToken.equals("0")) {
+                return null;
+            }
+            String compactUuid = uuid.toString().replace("-", "").toLowerCase(Locale.ROOT);
+            try {
+                MojangProofResult proofResult = acquireMojangProof(mc, endpoint, compactUuid, accessToken);
+                if (!proofResult.ok()) {
+                    return null;
+                }
+                JsonObject reqBody = new JsonObject();
+                reqBody.addProperty("uuid", compactUuid);
+                reqBody.addProperty("username", user.getName());
+                reqBody.addProperty("serverId", proofResult.serverId());
+                if (proofResult.certProof() != null) {
+                    JsonObject certObj = new JsonObject();
+                    certObj.addProperty("publicKey", proofResult.certProof().publicKeyB64());
+                    certObj.addProperty("expiresAtMs", proofResult.certProof().expiresAtMs());
+                    certObj.addProperty("keySignature", proofResult.certProof().keySignatureB64());
+                    reqBody.add("cert", certObj);
+                    reqBody.addProperty("challengeSignature", proofResult.certProof().challengeSignatureB64());
+                }
+                HttpRequest req = HttpRequest.newBuilder(URI.create(endpoint + "/v1/auth/session"))
+                        .timeout(REQUEST_TIMEOUT)
+                        .header("Content-Type", "application/json; charset=utf-8")
+                        .header("User-Agent", "Wish-Client/" + WishClient.MOD_VERSION)
+                        .POST(HttpRequest.BodyPublishers.ofString(reqBody.toString(), StandardCharsets.UTF_8))
+                        .build();
+                HttpResponse<String> resp = HTTP_CLIENT.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                if (resp.statusCode() != 200) {
+                    WishClient.LOGGER.warn("[Wish] Session auth failed with HTTP {}", resp.statusCode());
+                    return null;
+                }
+                JsonObject obj = HttpClientUtils.parseJsonObject(resp.body());
+                storeSessionTokenFromResponse(obj, compactUuid);
+                return getValidSessionToken(uuid);
+            } catch (Exception e) {
+                WishClient.LOGGER.warn("[Wish] Session auth error: {}", e.getMessage());
+                return null;
+            }
+        }
+    }
+
+    private static MojangProofResult acquireMojangProof(Minecraft mc, String endpoint, String compactUuid, String accessToken)
+            throws InterruptedException {
+        String clientNonce = generateRandomNonceHex();
+        String serverId = requestChallengeServerId(endpoint, compactUuid, clientNonce);
+        if (serverId == null) {
+            return new MojangProofResult(false, null, null, "Sync server unreachable");
+        }
+        MojangCertificateProof certProof = buildCertificateProof(mc, compactUuid, serverId);
+        if (certProof == null) {
+            int mojangStatus = joinMojangSession(accessToken, compactUuid, serverId);
+            if (mojangStatus != 204 && mojangStatus != 200) {
+                String msg = mojangStatus > 0
+                        ? "Mojang session failed (HTTP " + mojangStatus + ")"
+                        : "Mojang session join failed";
+                WishClient.LOGGER.warn("[Wish] Mojang auth {}", msg);
+                return new MojangProofResult(false, null, null, msg);
+            }
+            Thread.sleep(MOJANG_PROPAGATION_DELAY_MS);
+        }
+        return new MojangProofResult(true, serverId, certProof, null);
+    }
+
+    private static void storeSessionTokenFromResponse(JsonObject obj, String compactUuid) {
+        if (obj != null && obj.has("token") && obj.get("token").isJsonPrimitive()) {
+            String tok = obj.get("token").getAsString().trim();
+            long ttlSec = obj.has("expiresInSec") && obj.get("expiresInSec").isJsonPrimitive()
+                    ? obj.get("expiresInSec").getAsLong()
+                    : 3600L;
+            if (!tok.isEmpty()) {
+                sessionToken = tok;
+                sessionTokenUuid = parseFlexibleUuid(compactUuid);
+                sessionTokenExpiresAtMs = System.currentTimeMillis() + Math.max(60L, ttlSec - 30L) * 1000L;
+            }
         }
     }
 
@@ -765,8 +847,10 @@ public final class CosmeticSyncManager {
     }
 
     public static CustomPlayerManager.SyncedCosmeticRecord buildLocalSyncRecord(UUID uuid, String username, ModConfig cfg) {
-        int wing = PlayerCosmeticsManager.clampId(cfg.selectedWing);
-        int halo = PlayerCosmeticsManager.clampId(cfg.selectedHalo);
+        String remoteBack = com.wish.client.features.cosmetic.remote.RemoteCosmeticDefinition.sanitizeId(cfg.selectedRemoteBack);
+        String remoteHat = com.wish.client.features.cosmetic.remote.RemoteCosmeticDefinition.sanitizeId(cfg.selectedRemoteHat);
+        int wing = remoteBack.isEmpty() ? PlayerCosmeticsManager.clampId(cfg.selectedWing) : 0;
+        int halo = remoteHat.isEmpty() ? PlayerCosmeticsManager.clampId(cfg.selectedHalo) : 0;
         int particle = PlayerCosmeticsManager.clampId(cfg.selectedParticle);
         String cosmeticColor = cfg.cosmeticCustomColorEnabled
                 ? ColorUtils.formatHexRgb(ColorUtils.parseHexRgb(cfg.cosmeticCustomColor, PlayerCosmeticsManager.DEFAULT_ACCENT_RGB))
@@ -815,7 +899,8 @@ public final class CosmeticSyncManager {
 
         return new CustomPlayerManager.SyncedCosmeticRecord(
                 uuid, username, wing, halo, particle, cosmeticColor,
-                color, font, animSpeed, spoofedName, scaleX, scaleY, scaleZ, spinSpeedY
+                color, font, animSpeed, spoofedName, scaleX, scaleY, scaleZ, spinSpeedY,
+                remoteBack, remoteHat
         );
     }
 
@@ -850,11 +935,19 @@ public final class CosmeticSyncManager {
         if (rec.spinSpeedY() != null && Float.isFinite(rec.spinSpeedY())) {
             obj.addProperty("spinSpeedY", rec.spinSpeedY());
         }
+        String cleanRemoteBack = com.wish.client.features.cosmetic.remote.RemoteCosmeticDefinition.sanitizeId(rec.remoteBackId());
+        if (!cleanRemoteBack.isEmpty()) {
+            obj.addProperty("remoteBack", cleanRemoteBack);
+        }
+        String cleanRemoteHat = com.wish.client.features.cosmetic.remote.RemoteCosmeticDefinition.sanitizeId(rec.remoteHatId());
+        if (!cleanRemoteHat.isEmpty()) {
+            obj.addProperty("remoteHat", cleanRemoteHat);
+        }
     }
 
     static CustomPlayerManager.SyncedCosmeticRecord readSyncedRecordFields(UUID uuid, String username, JsonObject pObj) {
-        int wing = readOptionalInt(pObj, "wing", 0);
-        int halo = readOptionalInt(pObj, "halo", 0);
+        int wing = pObj.has("wing") ? readOptionalInt(pObj, "wing", 0) : readOptionalInt(pObj, "back", 0);
+        int halo = pObj.has("halo") ? readOptionalInt(pObj, "halo", 0) : readOptionalInt(pObj, "hat", 0);
         int particle = readOptionalInt(pObj, "particle", 0);
         String cosmeticColor = readOptionalString(pObj, "cosmeticColor");
         String color = readOptionalString(pObj, "color");
@@ -865,9 +958,12 @@ public final class CosmeticSyncManager {
         Float scaleY = readOptionalBoxedFloat(pObj, "scaleY");
         Float scaleZ = readOptionalBoxedFloat(pObj, "scaleZ");
         Float spinSpeedY = readOptionalBoxedFloat(pObj, "spinSpeedY");
+        String remoteBack = com.wish.client.features.cosmetic.remote.RemoteCosmeticDefinition.sanitizeId(readOptionalString(pObj, "remoteBack"));
+        String remoteHat = com.wish.client.features.cosmetic.remote.RemoteCosmeticDefinition.sanitizeId(readOptionalString(pObj, "remoteHat"));
         return new CustomPlayerManager.SyncedCosmeticRecord(
                 uuid, username, wing, halo, particle, cosmeticColor,
-                color, font, animSpeed, spoofedName, scaleX, scaleY, scaleZ, spinSpeedY
+                color, font, animSpeed, spoofedName, scaleX, scaleY, scaleZ, spinSpeedY,
+                remoteBack, remoteHat
         );
     }
 

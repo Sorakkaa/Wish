@@ -106,4 +106,23 @@ class CatPawTrailMathTest {
         assertEquals(-Math.toRadians(7.0), leftYaw - baseYaw, 1e-5);
         assertEquals(Math.toRadians(7.0), rightYaw - baseYaw, 1e-5);
     }
+
+    @Test
+    void upwardLightningBoltCellAndTimingCurvesStayBoundedAndCrisp() {
+
+        int centerAlpha = (CatPawTrailMath.sampleTrailAtlas512x256Abgr(384 + 64, 384 + 64) >>> 24) & 0xFF;
+        int borderAlpha = (CatPawTrailMath.sampleTrailAtlas512x256Abgr(384 + 2, 384 + 64) >>> 24) & 0xFF;
+        assertTrue(centerAlpha > 230, "Electric beam capsule core must be opaque, got " + centerAlpha);
+        assertEquals(0, borderAlpha, "Electric beam cell border must fade to transparent");
+
+        assertEquals(0.0f, CatPawTrailMath.computeUpwardBoltGrowth(0.0f), 1e-5f);
+        float midGrowth = CatPawTrailMath.computeUpwardBoltGrowth(0.21f);
+        assertTrue(midGrowth > 0.5f && midGrowth < 1.0f);
+        assertEquals(1.0f, CatPawTrailMath.computeUpwardBoltGrowth(0.50f), 1e-5f);
+
+        assertEquals(0.0f, CatPawTrailMath.computeUpwardBoltAlpha(-0.1f, 1.65f), 1e-5f);
+        assertTrue(CatPawTrailMath.computeUpwardBoltAlpha(0.30f, 1.65f) > 0.75f);
+        assertTrue(CatPawTrailMath.computeUpwardBoltAlpha(1.40f, 1.65f) < 0.35f);
+        assertEquals(0.0f, CatPawTrailMath.computeUpwardBoltAlpha(1.70f, 1.65f), 1e-5f);
+    }
 }
