@@ -13,7 +13,7 @@
     "color": "WAVE:#FFF4FE:#FF5AE6",
     "font": 3,
     "animSpeed": 0.67,
-    "badge": true,
+    "badge": false,
     "scaleX": 3.0,
     "scaleY": 1.67,
     "scaleZ": 0.01,
