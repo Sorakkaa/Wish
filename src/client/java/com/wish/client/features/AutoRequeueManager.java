@@ -8,11 +8,6 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-/**
- * Automatically queues {@code /instancerequeue} after Dungeon or Kuudra runs,
- * canceling if someone requests downtime ({@code !dt} / {@code dt} / {@code downtime})
- * or leaves/disconnects/is kicked/disbands the party.
- */
 public final class AutoRequeueManager {
 
     public static final float DEFAULT_DELAY_SEC = 3.0f;

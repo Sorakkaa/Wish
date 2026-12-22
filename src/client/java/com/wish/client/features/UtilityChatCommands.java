@@ -14,10 +14,6 @@ import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
-/**
- * Handles party-management and info utility chat commands (e.g. {@code !warp}, {@code !pt},
- * {@code !dt}, {@code !f7}, {@code !coords}, {@code !ping}, {@code !tps}, {@code !fps}, {@code !time}).
- */
 public final class UtilityChatCommands {
 
     private static final long COMMAND_COOLDOWN_MS = 1000L;
@@ -103,7 +99,7 @@ public final class UtilityChatCommands {
             return;
         }
 
-        if (!"/pc ".equals(prefix)) {
+        if (!"/pc ".equals(prefix) || !UtilityChatCommandsParser.isStrictPartyChatMessage(normalizedText, outgoing)) {
             return;
         }
 

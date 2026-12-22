@@ -1,8 +1,5 @@
 package com.wish.client.features;
 
-/**
- * Estimates live server TPS using rolling intervals between {@code ClientboundSetTimePacket} updates.
- */
 public final class ServerTpsTracker {
 
     private static final int WINDOW_SIZE = 16;

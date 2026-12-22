@@ -9,16 +9,11 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * Pure diagnostic engine and Hypixel SkyBlock text parsers for Rend Kuudra T5.
- * Decoupled from Minecraft client singletons for direct JUnit testing.
- */
 public final class RendDiagnosticAnalyzer {
 
     public static final float SIGNIFICANT_HP_DROP_RATIO = 0.15f;
     public static final float SIGNIFICANT_HP_DROP_ABS = 3500.0f;
 
-    // Ideal Kuudra T5 P4 Rend benchmarks
     public static final long IDEAL_SWAP_MAX_MS = 1000L;
     public static final long IDEAL_SWAP_MARGIN_BEFORE_BB_MS = 150L;
     public static final long IDEAL_PULL_AFTER_BB_MIN_MS = 40L;
@@ -255,7 +250,6 @@ public final class RendDiagnosticAnalyzer {
     public static List<String> buildImprovementTipLines(RendAttemptData data, boolean hasPull) {
         List<String> tips = new ArrayList<>(6);
 
-        // 1. Weapon / blockers
         if (hasPull && data.pullWeapon() != null && data.pullWeapon().hasUltimateDuplex()) {
             tips.add("Use Rend weapon (not Duplex)");
         } else if (hasPull && (data.pullWeapon() == null || !data.pullWeapon().hasUltimateRend())) {
@@ -285,7 +279,6 @@ public final class RendDiagnosticAnalyzer {
             tips.add("Wrong pet (" + data.activePetAtBackbone() + " -> GDrag)");
         }
 
-        // 2. Timing
         if (data.boneReturnMs() >= 0L && data.armorSwapMs() > data.boneReturnMs()) {
             tips.add("Swap earlier (" + (data.armorSwapMs() - data.boneReturnMs()) + "ms late)");
         } else if (data.boneReturnMs() >= 0L && data.armorSwapMs() >= 0L
@@ -303,7 +296,6 @@ public final class RendDiagnosticAnalyzer {
             tips.add("Pull faster (+" + late + "ms -> <" + IDEAL_PULL_AFTER_BB_MAX_MS + "ms)");
         }
 
-        // 3. Directional camera & position
         KuudraTracker.PositionMetrics pos = hasPull ? data.pullPosition() : data.throwPosition();
         if (pos != null && pos.valid()) {
             if (pos.lookAngleDeg() > IDEAL_CAM_ANGLE_MAX_DEG || pos.offCenterAngle()) {
@@ -324,7 +316,6 @@ public final class RendDiagnosticAnalyzer {
             }
         }
 
-        // 4. Missing buffs & stats below session best (GDrag only)
         if (isGoldenDragonPet(data.activePetAtBackbone())) {
             List<String> dropParts = new ArrayList<>(2);
             if (data.bestStrength() > 0.0 && data.strengthAtPull() >= 0.0
@@ -427,8 +418,6 @@ public final class RendDiagnosticAnalyzer {
         }
         return "Check P3 arrows, server TPS, or teammate pull";
     }
-
-    // --- Pure Hypixel text parsers ---
 
     public static double parseFerocityFromTabLine(String rawLine) {
         if (rawLine == null || rawLine.isEmpty()) {

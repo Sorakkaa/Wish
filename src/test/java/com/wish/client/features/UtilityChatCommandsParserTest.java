@@ -143,4 +143,19 @@ class UtilityChatCommandsParserTest {
         ));
         assertNull(UtilityChatCommandsParser.extractPartyInviter("Party > Alex: gg"));
     }
+
+    @Test
+    void isStrictPartyChatMessageAllowsOnlyPartyChat() {
+        assertTrue(UtilityChatCommandsParser.isStrictPartyChatMessage("§9Party §8> §b[MVP+] Alex§f: !warp", false));
+        assertTrue(UtilityChatCommandsParser.isStrictPartyChatMessage("P > Steve: !pt", false));
+        assertTrue(UtilityChatCommandsParser.isStrictPartyChatMessage("/pc !warp", true));
+
+        assertFalse(UtilityChatCommandsParser.isStrictPartyChatMessage("Guild > Alex: !warp", false));
+        assertFalse(UtilityChatCommandsParser.isStrictPartyChatMessage("Officer > Alex: !warp", false));
+        assertFalse(UtilityChatCommandsParser.isStrictPartyChatMessage("[MVP+] Alex: !warp", false));
+        assertFalse(UtilityChatCommandsParser.isStrictPartyChatMessage("From Alex: !warp", false));
+        assertFalse(UtilityChatCommandsParser.isStrictPartyChatMessage("[party] Alex: !warp", false));
+        assertFalse(UtilityChatCommandsParser.isStrictPartyChatMessage("/gc !warp", true));
+        assertFalse(UtilityChatCommandsParser.isStrictPartyChatMessage("!warp", true));
+    }
 }

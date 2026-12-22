@@ -7,10 +7,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/**
- * Catalog of Minecraft vanilla dyes (16) and Hypixel SkyBlock dyes matching
- * hypixelskyblock.minecraft.wiki/w/Dyes: 42 Static Dyes + 27 Animated Dyes.
- */
 public final class ArmorDyeCatalog {
 
     public enum DyeCategory {
@@ -67,7 +63,6 @@ public final class ArmorDyeCatalog {
     static {
         List<DyeEntry> list = new ArrayList<>();
 
-        // Minecraft Vanilla Dyes (16)
         addStatic(list, "mc_white", "White Dye", DyeCategory.MINECRAFT, 0xF9FFFE);
         addStatic(list, "mc_light_gray", "Light Gray Dye", DyeCategory.MINECRAFT, 0x9D9D97);
         addStatic(list, "mc_gray", "Gray Dye", DyeCategory.MINECRAFT, 0x474F52);
@@ -85,7 +80,6 @@ public final class ArmorDyeCatalog {
         addStatic(list, "mc_magenta", "Magenta Dye", DyeCategory.MINECRAFT, 0xC74EBD);
         addStatic(list, "mc_pink", "Pink Dye", DyeCategory.MINECRAFT, 0xF38BAA);
 
-        // Hypixel SkyBlock Static Dyes (42 - exact wiki list & hex codes)
         addStatic(list, "hp_aquamarine", "Aquamarine Dye", DyeCategory.HYPIXEL, 0x7FFFD4);
         addStatic(list, "hp_archfiend", "Archfiend Dye", DyeCategory.HYPIXEL, 0xB80036);
         addStatic(list, "hp_bingo_blue", "Bingo Blue Dye", DyeCategory.HYPIXEL, 0x002FA7);
@@ -129,7 +123,6 @@ public final class ArmorDyeCatalog {
         addStatic(list, "hp_treasure", "Treasure Dye", DyeCategory.HYPIXEL, 0xFCD12A);
         addStatic(list, "hp_wild_strawberry", "Wild Strawberry Dye", DyeCategory.HYPIXEL, 0xFF43A4);
 
-        // Hypixel SkyBlock Animated Dyes (27 - exact wiki list)
         addAnimated(list, "anim_aurora", "Aurora Dye", 4200,
                 0x048F95, 0x00D4AA, 0x5A3EC8, 0xB537F2, 0x088D97, 0x048F95);
         addAnimated(list, "anim_beach", "Beach Dye", 4000,

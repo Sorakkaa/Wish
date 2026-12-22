@@ -2,9 +2,6 @@ package com.wish.client.features.rend;
 
 import java.util.Locale;
 
-/**
- * Immutable timeline entry recorded during a Kuudra T5 P4 Rend attempt.
- */
 public record RendTimelineEvent(
         long offsetMs,
         Severity severity,

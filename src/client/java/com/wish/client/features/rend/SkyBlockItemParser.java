@@ -15,10 +15,6 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
-/**
- * Defensive parser for Hypixel SkyBlock item attributes ({@code DataComponents.CUSTOM_DATA} /
- * {@code ExtraAttributes}) used by {@link RendDebugger}.
- */
 public final class SkyBlockItemParser {
 
     public static final String ID_BONEMERANG = "BONE_BOOMERANG";
@@ -161,7 +157,6 @@ public final class SkyBlockItemParser {
         try {
             displayName = SkyblockDetector.stripColorCodes(stack.getHoverName().getString()).trim();
         } catch (Exception ignored) {
-            // Best-effort hover name extraction
         }
 
         CustomData customData = stack.get(DataComponents.CUSTOM_DATA);
@@ -183,14 +178,10 @@ public final class SkyBlockItemParser {
             Map<String, Integer> enchants = extractEnchantments(attrs, root);
             return new ParsedItem(id, uuid, displayName, vanillaId, enchants);
         } catch (Exception ignored) {
-            // Defensive fallback if Hypixel alters CustomData structure
             return new ParsedItem("", "", displayName, vanillaId, Map.of());
         }
     }
 
-    /**
-     * Pure helper for unit tests and non-Minecraft callers.
-     */
     public static ParsedItem fromRawAttributes(
             String skyblockId,
             String uuid,

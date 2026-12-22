@@ -12,11 +12,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
-/**
- * Transparent, text-only, zero-allocation-per-frame HUD overlay for Rend Kuudra T5.
- * Supports drag & scroll-scale via {@code /wish gui} and a clean step-by-step preview
- * outside T5 Kuudra runs.
- */
 public final class RendDebugHudOverlay {
 
     private static final int LINE_GAP = 2;
@@ -279,7 +274,6 @@ public final class RendDebugHudOverlay {
         int x = Math.max(4, Math.min(ModConfig.INSTANCE.rendDebugHudX, screenW - 40));
         int y = Math.max(4, Math.min(ModConfig.INSTANCE.rendDebugHudY, screenH - 20));
 
-        // Priority 1: Post-pull diagnostic report HUD or step-by-step preview (transparent text only)
         ReportSnapshot report = reportSnapshot;
         if (ModConfig.INSTANCE.enableRendDebugger && report.isActive(System.currentTimeMillis())) {
             List<Component> lines = report.lines();
@@ -297,7 +291,6 @@ public final class RendDebugHudOverlay {
             return;
         }
 
-        // Priority 2: Live Kuudra T5 HUD (transparent text only)
         if (!ModConfig.INSTANCE.enableRendDebugHud || (ModConfig.INSTANCE.rendOnlyInKuudra && !SkyblockDetector.isInKuudra)) {
             return;
         }

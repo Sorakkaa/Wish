@@ -13,15 +13,11 @@ import net.minecraft.world.level.material.Fluids;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
 
-/**
- * Manages client-side visual features for Hypixel SkyBlock Kuudra, including
- * replacing lava with translucent water tinted to a customizable color and opacity.
- */
 public final class KuudraManager {
 
-    public static final String DEFAULT_LAVA_COLOR = "#3FA9F5";
-    public static final int DEFAULT_LAVA_RGB = 0x3FA9F5;
-    public static final float DEFAULT_LAVA_ALPHA = 0.75f;
+    public static final String DEFAULT_LAVA_COLOR = "#000000";
+    public static final int DEFAULT_LAVA_RGB = 0x000000;
+    public static final float DEFAULT_LAVA_ALPHA = 0.50f;
     public static final float MIN_LAVA_ALPHA = 0.15f;
     public static final float MAX_LAVA_ALPHA = 1.0f;
 

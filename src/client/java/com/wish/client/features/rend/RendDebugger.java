@@ -23,12 +23,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
-/**
- * Passive, read-only Kuudra P4 Rend diagnostic tracker.
- * Records millisecond-precision timelines from Bonemerang throw through armor swap,
- * backbone return, pull left-click, and Kuudra HP delta, then prints a structured
- * diagnostic report to local client chat.
- */
 public final class RendDebugger {
 
     private static final long MAX_RECORDING_MS = 4000L;
@@ -47,7 +41,6 @@ public final class RendDebugger {
 
     private static final KuudraTracker KUUDRA_TRACKER = new KuudraTracker();
 
-    // Persistent pre-P4 / session context
     private static int tabScanTickCounter = 0;
     private static double cachedFerocity = -1.0;
     private static double cachedStrength = -1.0;
@@ -70,7 +63,6 @@ public final class RendDebugger {
     private static float lastPlayerMaxHealth = -1f;
     private static final boolean[] prevHotbarBoneState = new boolean[9];
 
-    // Active recording state
     private static boolean recording = false;
     private static long attemptStartMs = 0L;
     private static int trackedBoneSlot = -1;
@@ -125,7 +117,6 @@ public final class RendDebugger {
     private static boolean pullNowSoundPlayed = false;
     private static final List<RendTimelineEvent> activeTimeline = new ArrayList<>(24);
 
-    // Last completed report (for /renddebug last)
     private static volatile RendDiagnosticAnalyzer.RendReport lastReport = null;
 
     private RendDebugger() {
@@ -1013,7 +1004,6 @@ public final class RendDebugger {
                 }
             }
         } catch (Exception ignored) {
-            // Defensive guard if tab list mutates concurrently
         }
     }
 

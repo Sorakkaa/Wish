@@ -38,22 +38,22 @@ public class ModConfig {
 	public boolean enableCalcata = true;
 	public boolean enableCalca50 = true;
 	public boolean enableCalm = true;
-	public boolean enableUtilWarp = true;
-	public boolean enableUtilCoords = true;
+	public boolean enableUtilWarp = false;
+	public boolean enableUtilCoords = false;
 	public boolean enableUtilAllinvite = false;
-	public boolean enableUtilKick = true;
-	public boolean enableUtilPt = true;
-	public boolean enableUtilReinvite = true;
-	public boolean enableUtilPing = true;
-	public boolean enableUtilTps = true;
-	public boolean enableUtilFps = true;
-	public boolean enableUtilDt = true;
-	public boolean enableUtilInvite = true;
-	public boolean enableUtilQueue = true;
+	public boolean enableUtilKick = false;
+	public boolean enableUtilPt = false;
+	public boolean enableUtilReinvite = false;
+	public boolean enableUtilPing = false;
+	public boolean enableUtilTps = false;
+	public boolean enableUtilFps = false;
+	public boolean enableUtilDt = false;
+	public boolean enableUtilInvite = false;
+	public boolean enableUtilQueue = false;
 	public boolean enableUtilTime = false;
-	public boolean enableUtilDemote = true;
-	public boolean enableUtilPromote = true;
-	public boolean enableUtilKickOffline = true;
+	public boolean enableUtilDemote = false;
+	public boolean enableUtilPromote = false;
+	public boolean enableUtilKickOffline = false;
 	public boolean enableAutoRequeue = false;
 	public float autoRequeueDelaySec = 3.0f;
 	public boolean enableAutoRequeueCancelOnDt = true;
@@ -98,17 +98,17 @@ public class ModConfig {
 	public boolean enablePlayerSpin = false;
 	public float playerSpinSpeedY = 0.00f;
 
-	public boolean enableCustomBlocksF7M7 = true;
+	public boolean enableCustomBlocksF7M7 = false;
 	public boolean enablePlatformBlocksF7M7 = true;
 	public boolean enableGlassBlocksF7M7 = true;
-	public boolean enableKuudra = true;
+	public boolean enableKuudra = false;
 	public boolean enableKuudraTranslucentLava = false;
 	public boolean kuudraLavaOnlyInKuudra = true;
-	public String kuudraLavaColor = "#3FA9F5";
-	public float kuudraLavaAlpha = 0.75f;
-	public boolean enableKuudraLagTracker = true;
-	public boolean sendKuudraLagTimeLost = false;
-	public boolean enableKuudraRadar = true;
+	public String kuudraLavaColor = "#000000";
+	public float kuudraLavaAlpha = 0.50f;
+	public boolean enableKuudraLagTracker = false;
+	public boolean sendKuudraLagTimeLost = true;
+	public boolean enableKuudraRadar = false;
 	public boolean kuudraRadarOnlyInKuudra = true;
 	public boolean kuudraRadarShowNames = true;
 	public float kuudraRadarHeadScale = 0.70f;
@@ -120,14 +120,14 @@ public class ModConfig {
 	public int kuudraRadarHudX = 10;
 	public int kuudraRadarHudY = 120;
 	public float kuudraRadarHudScale = 1.0f;
-	public boolean enableRendDebugger = true;
+	public boolean enableRendDebugger = false;
 	public boolean rendOnlyInKuudra = true;
 	public boolean enableRendDebugHud = false;
-	public boolean rendShowSetupBuffs = true;
-	public boolean rendShowImproveTips = true;
+	public boolean rendShowSetupBuffs = false;
+	public boolean rendShowImproveTips = false;
 	public boolean rendPullCue = true;
 	public String rendPullCueText = "PULL NOW!";
-	public int rendPullPingMs = 80;
+	public int rendPullPingMs = 100;
 	public int rendPullCueX = -1;
 	public int rendPullCueY = -1;
 	public float rendPullCueScale = 1.8f;
@@ -135,11 +135,11 @@ public class ModConfig {
 	public int rendDebugHudY = 260;
 	public float rendDebugHudScale = 1.0f;
 	public boolean enableRendBoneAimSpot = true;
-	public String rendBoneAimSpotColor = "#FF3B7F";
-	public float rendBoneAimSpotAlpha = 0.38f;
-	public float rendBoneAimSpotSize = 2.5f;
-	public boolean enableLagTimeLost = true;
-	public boolean sendLagTimeLost = false;
+	public String rendBoneAimSpotColor = "#FFC6F9";
+	public float rendBoneAimSpotAlpha = 0.85f;
+	public float rendBoneAimSpotSize = 4.0f;
+	public boolean enableLagTimeLost = false;
+	public boolean sendLagTimeLost = true;
 	public int lagHudX = 10;
 	public int lagHudY = 10;
 	public float lagHudScale = 1.0f;
@@ -151,11 +151,11 @@ public class ModConfig {
 	public boolean enableCustomItemModels = true;
 	public java.util.Map<String, String> itemModelOverrides = new ConcurrentHashMap<>();
 
-	public boolean enableMiningAutomaton = true;
+	public boolean enableMiningAutomaton = false;
 	public boolean enableAutomatonTracker = true;
-	public boolean enablePrecursorCityScanner = true;
+	public boolean enablePrecursorCityScanner = false;
 	public boolean enableAutomatonGlow = true;
-	public String automatonGlowColor = "#FFFFFF";
+	public String automatonGlowColor = "#FFC6F9";
 	public int automatonHudX = 10;
 	public int automatonHudY = 60;
 	public float automatonHudScale = 1.0f;
@@ -169,11 +169,11 @@ public class ModConfig {
 	public java.util.Map<String, Integer> automatonTotalDrops = new ConcurrentHashMap<>();
 	public int automatonPauseTimeout = 10;
 
-	public boolean enableMineshaftPortalGlow = true;
-	public String mineshaftPortalGlowColor = "#AA55FF";
+	public boolean enableMineshaftPortalGlow = false;
+	public String mineshaftPortalGlowColor = "#FFC6F9";
 
-	public boolean enableMiningAbilityHud = true;
-	public boolean miningAbilityOnlyWithTool = false;
+	public boolean enableMiningAbilityHud = false;
+	public boolean miningAbilityOnlyWithTool = true;
 	public boolean enableMiningAbilitySound = true;
 	public int miningAbilityHudX = 10;
 	public int miningAbilityHudY = 45;
@@ -181,7 +181,7 @@ public class ModConfig {
 
 	public boolean enableLyrics = false;
 	public int lyricsMode = 0;
-	public String lyricsColor = "#FFFFFF";
+	public String lyricsColor = "#FFC6F9";
 	public float lyricsAlpha = 1.0f;
 	public float lyricsScale = 3.0f;
 	public int lyricsSyncOffsetMs = 0;
@@ -201,21 +201,21 @@ public class ModConfig {
 
 	public boolean enableCustomSky = false;
 	public int customSkyMode = 0;
-	public boolean customSkyRotate = false;
+	public boolean customSkyRotate = true;
 
-	public boolean enableSlayerCarry = true;
+	public boolean enableSlayerCarry = false;
 	public boolean enableBossSpawnHud = true;
 	public int bossHudX = 200;
 	public int bossHudY = 60;
 	public float bossHudScale = 1.0f;
 	public boolean enableSlayerGlow = true;
 	public boolean enableSlayerAutoCoords = true;
-	public String slayerGlowColor = "#FF55AA";
+	public String slayerGlowColor = "#FFC6F9";
 	public boolean customSkyShowStars = true;
 	public boolean customSkyShowSunMoon = true;
 
 	public boolean enableOtherPlayersSize = false;
-	public boolean smolPeopleIncludeSelf = false;
+	public boolean smolPeopleIncludeSelf = true;
 
 	public boolean enableCatPawTrails = false;
 	public int selectedTrail = 0;

@@ -26,11 +26,6 @@ import java.nio.ByteBuffer;
 import java.util.Optional;
 import java.util.OptionalDouble;
 
-/**
- * Renders a dynamic 3D aim zone centered on Kuudra P4's hitbox for Bonemerang throws.
- * Displays a translucent cube, crisp camera-facing outline edges, and a center pinpoint
- * that turns bright green when the player is aiming inside the zone.
- */
 public final class RendBoneAimSpotRenderer {
 
     private static final int TOTAL_QUADS = 6 + 12 + 1;
@@ -199,37 +194,31 @@ public final class RendBoneAimSpotRenderer {
         float z0 = rz - h;
         float z1 = rz + h;
 
-        // +Y
         emitVertex(builder, x0, y1, z0, argb);
         emitVertex(builder, x0, y1, z1, argb);
         emitVertex(builder, x1, y1, z1, argb);
         emitVertex(builder, x1, y1, z0, argb);
 
-        // -Y
         emitVertex(builder, x0, y0, z1, argb);
         emitVertex(builder, x0, y0, z0, argb);
         emitVertex(builder, x1, y0, z0, argb);
         emitVertex(builder, x1, y0, z1, argb);
 
-        // +X
         emitVertex(builder, x1, y0, z1, argb);
         emitVertex(builder, x1, y0, z0, argb);
         emitVertex(builder, x1, y1, z0, argb);
         emitVertex(builder, x1, y1, z1, argb);
 
-        // -X
         emitVertex(builder, x0, y0, z0, argb);
         emitVertex(builder, x0, y0, z1, argb);
         emitVertex(builder, x0, y1, z1, argb);
         emitVertex(builder, x0, y1, z0, argb);
 
-        // +Z
         emitVertex(builder, x0, y0, z1, argb);
         emitVertex(builder, x1, y0, z1, argb);
         emitVertex(builder, x1, y1, z1, argb);
         emitVertex(builder, x0, y1, z1, argb);
 
-        // -Z
         emitVertex(builder, x1, y0, z0, argb);
         emitVertex(builder, x0, y0, z0, argb);
         emitVertex(builder, x0, y1, z0, argb);
@@ -244,19 +233,16 @@ public final class RendBoneAimSpotRenderer {
         float z0 = rz - h;
         float z1 = rz + h;
 
-        // Bottom 4 edges
         emitEdgeRibbon(builder, x0, y0, z0, x1, y0, z0, argb);
         emitEdgeRibbon(builder, x1, y0, z0, x1, y0, z1, argb);
         emitEdgeRibbon(builder, x1, y0, z1, x0, y0, z1, argb);
         emitEdgeRibbon(builder, x0, y0, z1, x0, y0, z0, argb);
 
-        // Top 4 edges
         emitEdgeRibbon(builder, x0, y1, z0, x1, y1, z0, argb);
         emitEdgeRibbon(builder, x1, y1, z0, x1, y1, z1, argb);
         emitEdgeRibbon(builder, x1, y1, z1, x0, y1, z1, argb);
         emitEdgeRibbon(builder, x0, y1, z1, x0, y1, z0, argb);
 
-        // Vertical 4 edges
         emitEdgeRibbon(builder, x0, y0, z0, x0, y1, z0, argb);
         emitEdgeRibbon(builder, x1, y0, z0, x1, y1, z0, argb);
         emitEdgeRibbon(builder, x1, y0, z1, x1, y1, z1, argb);

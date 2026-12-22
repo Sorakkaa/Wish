@@ -733,9 +733,6 @@ public final class CustomPlayerManager {
         return resolvedByNameLower.get(name.toLowerCase(Locale.ROOT));
     }
 
-    /**
-     * Returns true if the given entity is a player with an active Wish badge.
-     */
     public static boolean hasBadgeGlow(net.minecraft.world.entity.Entity entity) {
         if (!(entity instanceof net.minecraft.world.entity.player.Player player)) {
             return false;
@@ -744,9 +741,6 @@ public final class CustomPlayerManager {
         return data != null && data.badge();
     }
 
-    /**
-     * Resolves the RGB glow color (Color 1) for a badged player, or -1 if the entity has no badge.
-     */
     public static int getBadgeGlowColorRgb(net.minecraft.world.entity.Entity entity) {
         if (!(entity instanceof net.minecraft.world.entity.player.Player player)) {
             return -1;
@@ -765,10 +759,6 @@ public final class CustomPlayerManager {
         return extractColor1Rgb(data.color(), 0xFFFFFF);
     }
 
-    /**
-     * Extracts the primary RGB color (Color 1) from a Wish color spec such as
-     * {@code "WAVE:#FFC6F9:#7B0000"}, {@code "GRADIENT:#FF009F:#FF009F"}, {@code "#00F9FF"}, or {@code "RAINBOW"}.
-     */
     public static int extractColor1Rgb(String colorSpec, int fallbackRgb) {
         if (colorSpec == null || colorSpec.isEmpty()) {
             return fallbackRgb & 0xFFFFFF;
@@ -778,7 +768,6 @@ public final class CustomPlayerManager {
             try {
                 return Integer.parseInt(colorSpec, hashIdx + 1, hashIdx + 7, 16) & 0xFFFFFF;
             } catch (NumberFormatException ignored) {
-                // Fall through to RAINBOW / fallback check
             }
         }
         if (colorSpec.regionMatches(true, 0, "RAINBOW", 0, 7)) {

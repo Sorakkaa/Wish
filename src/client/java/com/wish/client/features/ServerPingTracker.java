@@ -5,10 +5,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.protocol.ping.ServerboundPingRequestPacket;
 import net.minecraft.util.Util;
 
-/**
- * Measures real round-trip latency using Minecraft's native ping/pong packets,
- * avoiding Hypixel's spoofed {@code 1ms} tab-list latency.
- */
 public final class ServerPingTracker {
 
     private static final long PROBE_INTERVAL_MS = 5_000L;

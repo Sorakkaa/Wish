@@ -13,10 +13,6 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/**
- * Tracks the Kuudra P4 boss ({@link MagmaCube} with size >= 20), computes 3D positioning
- * metrics relative to Kuudra's bounding box, and detects nearby damage holograms.
- */
 public final class KuudraTracker {
 
     public static final int KUUDRA_P4_MIN_SLIME_SIZE = 20;
@@ -202,10 +198,6 @@ public final class KuudraTracker {
         );
     }
 
-    /**
-     * Scans nearby armor stands for SkyBlock damage numbers near Kuudra.
-     * Should only be called during an active recording session.
-     */
     public String findRecentDamageHologram(Minecraft mc) {
         KuudraState current = state;
         if (!current.present() || mc == null || mc.level == null) {
@@ -463,10 +455,6 @@ public final class KuudraTracker {
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
-    /**
-     * Checks whether the 3D segment from {@code (x0, y0, z0)} to {@code (x1, y1, z1)} intersects
-     * Kuudra's current bounding box expanded by {@code margin}. Zero-allocation.
-     */
     public boolean boneSegmentHitsKuudra(
             double x0, double y0, double z0,
             double x1, double y1, double z1,
@@ -484,9 +472,6 @@ public final class KuudraTracker {
         );
     }
 
-    /**
-     * Zero-allocation 3-axis slab test for segment vs. expanded axis-aligned bounding box.
-     */
     public static boolean segmentIntersectsBox(
             double x0, double y0, double z0,
             double x1, double y1, double z1,
@@ -504,7 +489,6 @@ public final class KuudraTracker {
         double tMin = 0.0;
         double tMax = 1.0;
 
-        // X slab
         double dx = x1 - x0;
         if (Math.abs(dx) < 1e-9) {
             if (x0 < bMinX || x0 > bMaxX) {
@@ -530,7 +514,6 @@ public final class KuudraTracker {
             }
         }
 
-        // Y slab
         double dy = y1 - y0;
         if (Math.abs(dy) < 1e-9) {
             if (y0 < bMinY || y0 > bMaxY) {
@@ -556,7 +539,6 @@ public final class KuudraTracker {
             }
         }
 
-        // Z slab
         double dz = z1 - z0;
         if (Math.abs(dz) < 1e-9) {
             return z0 >= bMinZ && z0 <= bMaxZ;

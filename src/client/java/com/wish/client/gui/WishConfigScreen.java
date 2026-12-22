@@ -1312,18 +1312,18 @@ public class WishConfigScreen extends Screen {
                 cy = renderToggle(g, font, cx + 10, cy, cw - 10, "Boss Spawn Notification", ModConfig.INSTANCE.enableBossSpawnHud, mx, my, null, null);
                 cy = renderToggle(g, font, cx + 10, cy, cw - 10, "Auto Send Coords", ModConfig.INSTANCE.enableSlayerAutoCoords, mx, my, null, null);
 
+                cy = renderGlowColorRow(
+                        g, font, cx + 10, cy, cw - 10, clipTop, clipBottom,
+                        "Slayer Glow", ModConfig.INSTANCE.enableSlayerGlow,
+                        ModConfig.INSTANCE.slayerGlowColor, 0xFFFFC6F9,
+                        COLOR_POPUP_SLAYER, colAccent, mx, my, null, null
+                );
+
                 RenderUtils.fillRoundedRect(g, cx + 10, cy, cw - 10, 40, 4, 0x11FFFFFF);
                 g.text(font, "§7Commands:", cx + 16, cy + 4, COL_TEXT_DIM);
                 g.text(font, "/wish slayer carry <player> <amount>", cx + 24, cy + 16, 0xFFBBBBBB);
                 g.text(font, "/wish slayer stopcarry <player>", cx + 24, cy + 26, 0xFFBBBBBB);
                 cy += 44;
-
-                cy = renderGlowColorRow(
-                        g, font, cx + 10, cy, cw - 10, clipTop, clipBottom,
-                        "Slayer Glow", ModConfig.INSTANCE.enableSlayerGlow,
-                        ModConfig.INSTANCE.slayerGlowColor, 0xFFFF55AA,
-                        COLOR_POPUP_SLAYER, colAccent, mx, my, null, null
-                );
             }
 
             g.disableScissor();
@@ -1902,7 +1902,7 @@ public class WishConfigScreen extends Screen {
             int clipBottom = py + WIN_H - 10;
             int clipHeight = clipBottom - clipTop;
 
-            int totalContentH = ROW_H * 3 + 4 * 3 + 14 + 22 + 10;
+            int totalContentH = ROW_H * 2 + 4 * 2 + 10;
 
             int maxScroll = Math.max(0, totalContentH - clipHeight);
             if (miscScrollY > maxScroll) miscScrollY = maxScroll;
@@ -1912,7 +1912,6 @@ public class WishConfigScreen extends Screen {
             cy -= miscScrollY;
 
             cy = renderToggle(g, font, cx, cy, cw, "Check for Updates", ModConfig.INSTANCE.enableUpdateCheck, mx, my, "Check for Updates", "Shows a framed chat update alert 7s after joining and re-checks every hour when a newer release exists.");
-            cy = renderToggle(g, font, cx, cy, cw, "Always in M7/F7 (Simulators)", ModConfig.INSTANCE.alwaysInM7F7, mx, my, null, null);
 
             boolean hoverCosmetic = (mx >= cx && mx < cx + cw && my >= cy && my < cy + ROW_H);
             int cosmeticBg = hoverCosmetic ? 0x4444444C : 0x332E2E33;
@@ -1944,25 +1943,6 @@ public class WishConfigScreen extends Screen {
             int savedCosDropX = cosBx;
             int savedCosDropY = cosBy + cosBh + 2;
             cy += ROW_H + 4;
-
-            cy += 14;
-            int copyBtnW = Math.min(cw - 24, 210);
-            int copyBtnH = 22;
-            int copyBtnX = cx + (cw - copyBtnW) / 2;
-            boolean copyHover = (mx >= copyBtnX && mx < copyBtnX + copyBtnW && my >= cy && my < cy + copyBtnH);
-
-            RenderUtils.fillRoundedRect(g, copyBtnX, cy, copyBtnW, copyBtnH, 5, copyHover ? 0xEE445566 : 0xAA223344);
-            RenderUtils.drawGradientOutline(g, copyBtnX, cy, copyBtnW, copyBtnH, 5, copyHover ? colAccent : 0x88446688, copyHover ? colAccentDim : 0x22000000);
-
-            String btnText = "Copy Cosmetics Config";
-            if (copyHover) {
-                hoveredTooltipTitle = "Copy Cosmetics Config";
-                hoveredTooltipDesc = "Copies your custom name, colors, animations, and model scaling settings to clipboard.";
-            }
-
-            int textW = font.width(btnText);
-            g.text(font, btnText, copyBtnX + (copyBtnW - textW) / 2, cy + 7, copyHover ? 0xFFFFFFFF : 0xFFDDDDDD);
-            cy += copyBtnH + 10;
 
             g.disableScissor();
 
@@ -3040,8 +3020,6 @@ public class WishConfigScreen extends Screen {
                 }
                 cy += ROW_H + 4;
 
-                cy += 44;
-
                 if (isColorSwatchClicked(mx, my, cx + 10, cy, cw - 10, true)) {
                     openOrToggleColorPopup(prevColorPopup, COLOR_POPUP_SLAYER);
                     return true;
@@ -3053,6 +3031,8 @@ public class WishConfigScreen extends Screen {
                     return true;
                 }
                 cy += ROW_H + 4;
+
+                cy += 44;
             }
 
         } else if (activeTab == 6) {
@@ -3587,7 +3567,7 @@ public class WishConfigScreen extends Screen {
 
             int cosW = 94;
             int cosBx = cx + cw - cosW - 8;
-            int cosRowY = cy - miscScrollY + 2 * (ROW_H + 4);
+            int cosRowY = cy - miscScrollY + (ROW_H + 4);
             int cosBy = cosRowY + 2;
             int cosBh = ROW_H - 4;
             int cosDropX = cosBx;
@@ -3618,31 +3598,12 @@ public class WishConfigScreen extends Screen {
             cy -= miscScrollY;
 
             if (isToggleBtnClicked(mx, my, cx, cy, cw)) { ModConfig.INSTANCE.enableUpdateCheck = !ModConfig.INSTANCE.enableUpdateCheck; ModConfig.INSTANCE.save(); return true; } cy += ROW_H + 4;
-            if (isToggleBtnClicked(mx, my, cx, cy, cw)) {
-                ModConfig.INSTANCE.alwaysInM7F7 = !ModConfig.INSTANCE.alwaysInM7F7;
-                ModConfig.INSTANCE.save();
-                if (Minecraft.getInstance().levelExtractor != null) {
-                    Minecraft.getInstance().levelExtractor.allChanged();
-                }
-                return true;
-            }
-            cy += ROW_H + 4;
 
             if (mx >= cx && mx < cx + cw && my >= cy && my < cy + ROW_H) {
                 cosmeticDropdownOpen = !cosmeticDropdownOpen;
                 return true;
             }
             cy += ROW_H + 4;
-
-            cy += 14;
-            int copyBtnW = Math.min(cw - 24, 210);
-            int copyBtnH = 22;
-            int copyBtnX = cx + (cw - copyBtnW) / 2;
-            if (mx >= copyBtnX && mx < copyBtnX + copyBtnW && my >= cy && my < cy + copyBtnH) {
-                copyConfigToClipboard();
-                return true;
-            }
-            cy += copyBtnH + 10;
         }
 
         return super.mouseClicked(event, focused);
@@ -3923,7 +3884,7 @@ public class WishConfigScreen extends Screen {
                     cosmeticSection.scroll(scrollY, clipHeight);
                     return true;
                 } else if (activeTab == 4) {
-                    int totalContentH = ROW_H * 3 + 4 * 3 + 14 + 22 + 10;
+                    int totalContentH = ROW_H * 2 + 4 * 2 + 10;
                     if (cosmeticDropdownOpen) totalContentH += 18 * 3;
 
                     int maxScroll = Math.max(0, totalContentH - clipHeight);

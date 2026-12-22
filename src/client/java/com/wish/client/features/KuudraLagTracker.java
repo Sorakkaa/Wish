@@ -8,10 +8,6 @@ import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
-/**
- * Tracks server TPS and total time lost to lag during Hypixel SkyBlock Kuudra runs.
- * Reuses the shared Dungeon lag HUD (HudStateContainer) so there is no duplicate overlay.
- */
 public final class KuudraLagTracker {
 
     private static final long TICK_MS = 50L;

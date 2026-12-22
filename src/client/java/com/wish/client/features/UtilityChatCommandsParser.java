@@ -4,10 +4,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-/**
- * Pure parser and lookup helpers for utility chat commands.
- * Decoupled from Minecraft singletons for direct JUnit testing.
- */
 public final class UtilityChatCommandsParser {
 
     private static final Pattern USERNAME_PATTERN = Pattern.compile("^[a-zA-Z0-9_]{2,16}$");
@@ -84,16 +80,32 @@ public final class UtilityChatCommandsParser {
         return name != null && USERNAME_PATTERN.matcher(name).matches();
     }
 
+    public static boolean isStrictPartyChatMessage(String rawText, boolean outgoing) {
+        if (rawText == null || rawText.isEmpty()) {
+            return false;
+        }
+        String clean = SkyblockDetector.stripColorCodes(rawText).replace('\u00A0', ' ').trim();
+        if (clean.isEmpty()) {
+            return false;
+        }
+        String lower = clean.toLowerCase(Locale.ROOT);
+        if (outgoing) {
+            return lower.startsWith("/pc ");
+        }
+        int colonIdx = lower.indexOf(':');
+        if (colonIdx <= 0) {
+            return false;
+        }
+        String header = lower.substring(0, colonIdx).trim();
+        return header.startsWith("party >") || header.startsWith("p >");
+    }
+
     public static boolean isSamePlayer(String target, String localPlayerName) {
         return target != null && !target.isEmpty()
                 && localPlayerName != null && !localPlayerName.isEmpty()
                 && target.equalsIgnoreCase(localPlayerName);
     }
 
-    /**
-     * Resolves a partial or full username against online players:
-     * exact case-insensitive match first, then first prefix match, otherwise raw valid input.
-     */
     public static String resolveTargetUsername(String rawArg, Iterable<String> onlineNames) {
         if (rawArg == null || rawArg.isEmpty()) {
             return null;
@@ -138,9 +150,6 @@ public final class UtilityChatCommandsParser {
                 || (lower.contains("defeated") && lower.contains(" in "));
     }
 
-    /**
-     * Extracts the inviting player's username from a single-line or multi-line Hypixel party invite message.
-     */
     public static String extractPartyInviter(String cleanText) {
         if (cleanText == null || cleanText.isEmpty()) {
             return null;

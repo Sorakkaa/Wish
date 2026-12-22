@@ -2,19 +2,15 @@ package com.wish.client.features.rend;
 
 import com.wish.client.color.ColorUtils;
 
-/**
- * Pure math and color helpers for the dynamic Kuudra P4 Bonemerang aim spot.
- * Decoupled from Minecraft client singletons for direct JUnit testing.
- */
 public final class RendBoneAimSpotMath {
 
-    public static final String DEFAULT_COLOR_HEX = "#FF3B7F";
-    public static final int DEFAULT_COLOR_RGB = 0xFF3B7F;
+    public static final String DEFAULT_COLOR_HEX = "#FFC6F9";
+    public static final int DEFAULT_COLOR_RGB = 0xFFC6F9;
     public static final int LOCKED_ON_RGB = 0x2BFF6E;
-    public static final float DEFAULT_ALPHA = 0.38f;
+    public static final float DEFAULT_ALPHA = 0.85f;
     public static final float MIN_ALPHA = 0.10f;
     public static final float MAX_ALPHA = 0.85f;
-    public static final float DEFAULT_SIZE = 2.5f;
+    public static final float DEFAULT_SIZE = 4.0f;
     public static final float MIN_SIZE = 0.5f;
     public static final float MAX_SIZE = 6.0f;
     public static final double MAX_AIM_RAY_DIST = 64.0;
@@ -64,9 +60,6 @@ public final class RendBoneAimSpotMath {
         return aimedAtBox ? LOCKED_ON_RGB : parseColorRgb(customColorHex);
     }
 
-    /**
-     * Computes half-extent of the target cube, capped inside Kuudra's hitbox when dimensions are positive.
-     */
     public static double computeHalfExtent(float sizeBlocks, double kuudraBoxWidth, double kuudraBoxHeight) {
         double half = clampSize(sizeBlocks) * 0.5;
         double minDim = Math.min(kuudraBoxWidth, kuudraBoxHeight);
@@ -79,10 +72,6 @@ public final class RendBoneAimSpotMath {
         return half;
     }
 
-    /**
-     * Zero-allocation ray-AABB slab test against the cube centered at {@code (centerX, centerY, centerZ)}
-     * with half-extent {@code halfExtent} for {@code t in [0.0, maxDistance]}.
-     */
     public static boolean isAimingAtBox(
             double eyeX, double eyeY, double eyeZ,
             double lookX, double lookY, double lookZ,
@@ -112,7 +101,6 @@ public final class RendBoneAimSpotMath {
         double tMin = 0.0;
         double tMax = maxDistance;
 
-        // X slab
         if (Math.abs(dx) < 1e-9) {
             if (eyeX < minX || eyeX > maxX) {
                 return false;
@@ -137,7 +125,6 @@ public final class RendBoneAimSpotMath {
             }
         }
 
-        // Y slab
         if (Math.abs(dy) < 1e-9) {
             if (eyeY < minY || eyeY > maxY) {
                 return false;
@@ -162,7 +149,6 @@ public final class RendBoneAimSpotMath {
             }
         }
 
-        // Z slab
         if (Math.abs(dz) < 1e-9) {
             return eyeZ >= minZ && eyeZ <= maxZ;
         }

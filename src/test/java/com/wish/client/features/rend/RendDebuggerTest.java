@@ -101,7 +101,6 @@ class RendDebuggerTest {
         assertFalse(RendDiagnosticAnalyzer.isRendDamageChat("Party > Mate: rend 140M"));
         assertFalse(RendDiagnosticAnalyzer.isRendDamageChat("Player: pulled for 100M damage"));
 
-        // Local player attribution filtering for [PhantomAddons] and mod pull messages
         assertFalse(RendDiagnosticAnalyzer.isRendDamageChatForPlayer(
                 "[PhantomAddons] Timeless_rl pulled for 45.1M damage at 7.42s!",
                 "Sorakkaa", "[MVP++] Friren the Slayer"
@@ -158,7 +157,6 @@ class RendDebuggerTest {
                 "LEFT"
         );
 
-        // Looking straight down-north at (0, 20, 0) from (0, 20, 14) -> need to look UP
         var lookingDown = KuudraTracker.computePositionMetrics(
                 0.0, 20.0, 14.0,
                 0.0, 20.0, 14.0,
@@ -169,7 +167,6 @@ class RendDebuggerTest {
         assertTrue(lookingDown.formatCameraDirectionHint().contains("UP"));
         assertEquals("UP", lookingDown.formatShortCameraArrow());
 
-        // Looking up from (0, 20, 14) -> need to look DOWN
         var lookingUp = KuudraTracker.computePositionMetrics(
                 0.0, 20.0, 14.0,
                 0.0, 20.0, 14.0,
@@ -180,7 +177,6 @@ class RendDebuggerTest {
         assertTrue(lookingUp.formatCameraDirectionHint().contains("DOWN"));
         assertEquals("DOWN", lookingUp.formatShortCameraArrow());
 
-        // Looking north-west (x < 0, z < 0) when target is north (0, 20, 0) -> need to look RIGHT
         var lookingLeft = KuudraTracker.computePositionMetrics(
                 0.0, 20.0, 14.0,
                 0.0, 20.0, 14.0,
@@ -191,7 +187,6 @@ class RendDebuggerTest {
         assertTrue(lookingLeft.formatCameraDirectionHint().contains("RIGHT"));
         assertEquals("RIGHT", lookingLeft.formatShortCameraArrow());
 
-        // Looking north-east (x > 0, z < 0) when target is north (0, 20, 0) -> need to look LEFT
         var lookingRight = KuudraTracker.computePositionMetrics(
                 0.0, 20.0, 14.0,
                 0.0, 20.0, 14.0,
@@ -300,7 +295,6 @@ class RendDebuggerTest {
         var rendTerm = SkyBlockItemParser.fromRawAttributes("STARRED_TERMINATOR", "2", "Terminator", "minecraft:bow", Map.of("ultimate_rend", 5));
         var goodPos = new KuudraTracker.PositionMetrics(true, 14.0, 5.5, 0.0, 5.0, false, false, false, 0.0, 0.0);
 
-        // Swap at 1180ms (320ms before BB at 1500ms) and pull at 1999ms (+499ms after BB) -> no timing warning
         var normalTiming = new RendDiagnosticAnalyzer.RendAttemptData(
                 "", rendBone, rendTerm, SkyBlockItemParser.ParsedItem.EMPTY,
                 1500L, 1180L, "Kuudra Rend", false,
@@ -317,7 +311,6 @@ class RendDebuggerTest {
         assertFalse(normalReport.chatLines().stream().anyMatch(l -> l.contains("Swap faster")));
         assertFalse(normalReport.chatLines().stream().anyMatch(l -> l.contains("Pull faster")));
 
-        // Pull at +950ms after BB -> should warn with <800ms threshold
         var slowPull = new RendDiagnosticAnalyzer.RendAttemptData(
                 "", rendBone, rendTerm, SkyBlockItemParser.ParsedItem.EMPTY,
                 1500L, 1180L, "Kuudra Rend", false,
@@ -339,7 +332,6 @@ class RendDebuggerTest {
         var rendTerm = SkyBlockItemParser.fromRawAttributes("STARRED_TERMINATOR", "2", "Terminator", "minecraft:bow", Map.of("ultimate_rend", 5));
         var goodPos = new KuudraTracker.PositionMetrics(true, 14.0, 5.5, 0.0, 5.0, false, false, false, 0.0, 0.0);
 
-        // Non-GDrag at backbone -> shows wrong pet tip, does NOT compare/flag against GDrag Best
         var lateGdrag = new RendDiagnosticAnalyzer.RendAttemptData(
                 "", rendBone, rendTerm, SkyBlockItemParser.ParsedItem.EMPTY,
                 1500L, 1100L, "Kuudra Rend", false,
@@ -358,7 +350,6 @@ class RendDebuggerTest {
         assertFalse(lateReport.chatLines().stream().anyMatch(l -> l.contains("Stats below Best")));
         assertFalse(lateReport.chatLines().stream().anyMatch(l -> l.contains("(-400)")));
 
-        // GDrag at backbone with stats below Best -> shows deltas and tip
         var gdragBelowBest = new RendDiagnosticAnalyzer.RendAttemptData(
                 "", rendBone, rendTerm, SkyBlockItemParser.ParsedItem.EMPTY,
                 1500L, 1100L, "Kuudra Rend", false,
@@ -432,13 +423,9 @@ class RendDebuggerTest {
 
     @Test
     void segmentIntersectsBoxDetectsBoneHitOnKuudra() {
-        // Straight through box [-8,12,-8]..[8,28,8]
         assertTrue(KuudraTracker.segmentIntersectsBox(0, 20, 15, 0, 20, 5, -8, 12, -8, 8, 28, 8, 0.0));
-        // Misses completely outside
         assertFalse(KuudraTracker.segmentIntersectsBox(20, 20, 15, 20, 20, -15, -8, 12, -8, 8, 28, 8, 0.0));
-        // Stationary point inside box
         assertTrue(KuudraTracker.segmentIntersectsBox(0, 20, 0, 0, 20, 0, -8, 12, -8, 8, 28, 8, 0.0));
-        // Margin expands hitbox to catch near-miss
         assertFalse(KuudraTracker.segmentIntersectsBox(0, 20, 9.2, 0, 20, 9.2, -8, 12, -8, 8, 28, 8, 0.0));
         assertTrue(KuudraTracker.segmentIntersectsBox(0, 20, 9.2, 0, 20, 9.2, -8, 12, -8, 8, 28, 8, 1.5));
     }

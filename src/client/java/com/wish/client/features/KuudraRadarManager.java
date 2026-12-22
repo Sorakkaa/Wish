@@ -16,10 +16,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
-/**
- * Tracks real players, Kuudra, and supply/fuel crates inside Kuudra's Hollow
- * with previous/current tick positions for full frame-rate interpolation.
- */
 public final class KuudraRadarManager {
 
     public static final double ARENA_CENTER_X = -101.0;

@@ -13,10 +13,6 @@ import net.minecraft.util.Mth;
 
 import java.util.List;
 
-/**
- * Renders the static pre-made Kuudra Map texture with full frame-rate interpolation,
- * chest icons for crates, magma cube icon for Kuudra, and player skin heads/names.
- */
 public final class KuudraRadarOverlay {
 
     public static final int TOTAL_W = 128;
@@ -90,7 +86,6 @@ public final class KuudraRadarOverlay {
 
         List<KuudraRadarManager.RadarPoint> pts = snap.points();
 
-        // Draw crates (chest icons) and Kuudra (magma cube icon) beneath player heads
         for (int i = 0; i < pts.size(); i++) {
             KuudraRadarManager.RadarPoint ptItem = pts.get(i);
             if (ptItem.kind() == KuudraRadarManager.KIND_CRATE) {
@@ -125,7 +120,6 @@ public final class KuudraRadarOverlay {
             }
         }
 
-        // Draw teammates at full frame-rate interpolation
         for (int i = 0; i < pts.size(); i++) {
             KuudraRadarManager.RadarPoint ptItem = pts.get(i);
             if (ptItem.kind() != KuudraRadarManager.KIND_TEAMMATE) {
@@ -144,7 +138,6 @@ public final class KuudraRadarOverlay {
             );
         }
 
-        // Draw local player at full frame-rate interpolation
         float selfNx = animateHeads ? Mth.lerp(pt, snap.prevPlayerNormX(), snap.playerNormX()) : snap.playerNormX();
         float selfNz = animateHeads ? Mth.lerp(pt, snap.prevPlayerNormZ(), snap.playerNormZ()) : snap.playerNormZ();
         float selfYaw = animateHeads ? Mth.rotLerp(pt, snap.prevPlayerYawDeg(), snap.playerYawDeg()) : snap.playerYawDeg();

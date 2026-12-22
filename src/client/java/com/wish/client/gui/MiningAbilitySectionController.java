@@ -8,9 +8,9 @@ import net.minecraft.client.gui.screens.Screen;
 
 final class MiningAbilitySectionController {
 
-    private static final int COL_TEXT = 0xFFE6E6F0;
-    private static final int COL_TEXT_DIM = 0xFF9999AA;
-    private static final int COL_OFF = 0xFF555566;
+    private static final int COL_TEXT = 0xFFFFFFFF;
+    private static final int COL_TEXT_DIM = 0xFFAAAAAA;
+    private static final int COL_OFF = 0xFFFF3344;
 
     private static boolean sectionOpen = false;
 
@@ -47,10 +47,9 @@ final class MiningAbilitySectionController {
         int dotSize = 8;
         int dotX = cx + cw - dotSize - 10;
         int dotY = hY + 7;
-        boolean dotHover = isDotHovered(mx, my, cx, hY, cw);
-        int dotCol = enabled ? (dotHover ? 0xFFBB00FF : colAccent) : (dotHover ? 0xFFFF5566 : COL_OFF);
+        int dotCol = enabled ? colAccent : COL_OFF;
         RenderUtils.fillRoundedRect(g, dotX, dotY, dotSize, dotSize, 4, dotCol);
-        RenderUtils.drawGradientOutline(g, dotX, dotY, dotSize, dotSize, 4, dotHover ? 0xAAFFFFFF : 0x44FFFFFF, 0x11000000);
+        RenderUtils.drawGradientOutline(g, dotX, dotY, dotSize, dotSize, 4, 0x44FFFFFF, 0x11000000);
         cy += hH + 4;
 
         if (!sectionOpen) {
@@ -121,7 +120,6 @@ final class MiningAbilitySectionController {
             int colAccent
     ) {
         boolean barHover = mx >= x && mx < x + w && my >= y && my < y + rowH;
-        boolean dotHover = WishConfigScreen.isToggleBtnClicked(mx, my, x, y, w);
         int bgColor = barHover ? 0x443A3A42 : 0x2A2A2E33;
         int borderColor = barHover ? 0x66888888 : 0x33555555;
 
@@ -132,9 +130,9 @@ final class MiningAbilitySectionController {
         int dotSize = 8;
         int dotX = x + w - dotSize - 10;
         int dotY = y + 7;
-        int dotCol = state ? (dotHover ? 0xFFBB00FF : colAccent) : (dotHover ? 0xFFFF5566 : COL_OFF);
+        int dotCol = state ? colAccent : COL_OFF;
         RenderUtils.fillRoundedRect(g, dotX, dotY, dotSize, dotSize, 4, dotCol);
-        RenderUtils.drawGradientOutline(g, dotX, dotY, dotSize, dotSize, 4, dotHover ? 0xAAFFFFFF : 0x44FFFFFF, 0x11000000);
+        RenderUtils.drawGradientOutline(g, dotX, dotY, dotSize, dotSize, 4, 0x44FFFFFF, 0x11000000);
         return y + rowH + 4;
     }
 
