@@ -38,6 +38,26 @@ public class ModConfig {
 	public boolean enableCalcata = true;
 	public boolean enableCalca50 = true;
 	public boolean enableCalm = true;
+	public boolean enableUtilWarp = true;
+	public boolean enableUtilCoords = true;
+	public boolean enableUtilAllinvite = false;
+	public boolean enableUtilKick = true;
+	public boolean enableUtilPt = true;
+	public boolean enableUtilReinvite = true;
+	public boolean enableUtilPing = true;
+	public boolean enableUtilTps = true;
+	public boolean enableUtilFps = true;
+	public boolean enableUtilDt = true;
+	public boolean enableUtilInvite = true;
+	public boolean enableUtilQueue = true;
+	public boolean enableUtilTime = false;
+	public boolean enableUtilDemote = true;
+	public boolean enableUtilPromote = true;
+	public boolean enableUtilKickOffline = true;
+	public boolean enableAutoRequeue = false;
+	public float autoRequeueDelaySec = 3.0f;
+	public boolean enableAutoRequeueCancelOnDt = true;
+	public boolean enableAutoRequeueCancelOnLeave = true;
 	public boolean enableMeow = true;
 	public boolean enableWanted = true;
 	public boolean enableKiss = true;
@@ -79,7 +99,45 @@ public class ModConfig {
 	public float playerSpinSpeedY = 0.00f;
 
 	public boolean enableCustomBlocksF7M7 = true;
+	public boolean enablePlatformBlocksF7M7 = true;
 	public boolean enableGlassBlocksF7M7 = true;
+	public boolean enableKuudra = true;
+	public boolean enableKuudraTranslucentLava = false;
+	public boolean kuudraLavaOnlyInKuudra = true;
+	public String kuudraLavaColor = "#3FA9F5";
+	public float kuudraLavaAlpha = 0.75f;
+	public boolean enableKuudraLagTracker = true;
+	public boolean sendKuudraLagTimeLost = false;
+	public boolean enableKuudraRadar = true;
+	public boolean kuudraRadarOnlyInKuudra = true;
+	public boolean kuudraRadarShowNames = true;
+	public float kuudraRadarHeadScale = 0.70f;
+	public boolean kuudraRadarAnimateHeads = true;
+	public float kuudraRadarNameScale = 0.50f;
+	public String kuudraRadarHeadBorderColor = "#000000";
+	public boolean kuudraRadarVanillaMarker = false;
+	public String kuudraRadarVanillaMarkerColor = "#00FF00";
+	public int kuudraRadarHudX = 10;
+	public int kuudraRadarHudY = 120;
+	public float kuudraRadarHudScale = 1.0f;
+	public boolean enableRendDebugger = true;
+	public boolean rendOnlyInKuudra = true;
+	public boolean enableRendDebugHud = false;
+	public boolean rendShowSetupBuffs = true;
+	public boolean rendShowImproveTips = true;
+	public boolean rendPullCue = true;
+	public String rendPullCueText = "PULL NOW!";
+	public int rendPullPingMs = 80;
+	public int rendPullCueX = -1;
+	public int rendPullCueY = -1;
+	public float rendPullCueScale = 1.8f;
+	public int rendDebugHudX = 10;
+	public int rendDebugHudY = 260;
+	public float rendDebugHudScale = 1.0f;
+	public boolean enableRendBoneAimSpot = true;
+	public String rendBoneAimSpotColor = "#FF3B7F";
+	public float rendBoneAimSpotAlpha = 0.38f;
+	public float rendBoneAimSpotSize = 2.5f;
 	public boolean enableLagTimeLost = true;
 	public boolean sendLagTimeLost = false;
 	public int lagHudX = 10;
@@ -264,6 +322,22 @@ public class ModConfig {
 					INSTANCE.catPawTrailColor = parsedCatPawRgb >= 0
 							? com.wish.client.color.ColorUtils.formatHexRgb(parsedCatPawRgb)
 							: "#FFB0DE";
+					INSTANCE.kuudraLavaColor = com.wish.client.features.KuudraManager.sanitizeLavaColorHex(INSTANCE.kuudraLavaColor);
+					INSTANCE.kuudraLavaAlpha = com.wish.client.features.KuudraManager.clampLavaAlpha(INSTANCE.kuudraLavaAlpha);
+					INSTANCE.autoRequeueDelaySec = com.wish.client.features.AutoRequeueManager.clampDelaySeconds(INSTANCE.autoRequeueDelaySec);
+					INSTANCE.rendBoneAimSpotColor = com.wish.client.features.rend.RendBoneAimSpotMath.sanitizeColorHex(INSTANCE.rendBoneAimSpotColor);
+					INSTANCE.rendBoneAimSpotAlpha = com.wish.client.features.rend.RendBoneAimSpotMath.clampAlpha(INSTANCE.rendBoneAimSpotAlpha);
+					INSTANCE.rendBoneAimSpotSize = com.wish.client.features.rend.RendBoneAimSpotMath.clampSize(INSTANCE.rendBoneAimSpotSize);
+					INSTANCE.kuudraRadarHeadScale = Float.isNaN(INSTANCE.kuudraRadarHeadScale)
+							? 0.70f : Math.max(0.40f, Math.min(1.60f, INSTANCE.kuudraRadarHeadScale));
+					INSTANCE.kuudraRadarNameScale = Float.isNaN(INSTANCE.kuudraRadarNameScale)
+							? 0.50f : Math.max(0.30f, Math.min(1.20f, INSTANCE.kuudraRadarNameScale));
+					int parsedHeadBorder = com.wish.client.color.ColorUtils.parseHexRgb(INSTANCE.kuudraRadarHeadBorderColor, -1);
+					INSTANCE.kuudraRadarHeadBorderColor = parsedHeadBorder >= 0
+							? com.wish.client.color.ColorUtils.formatHexRgb(parsedHeadBorder) : "#000000";
+					int parsedVanillaMarker = com.wish.client.color.ColorUtils.parseHexRgb(INSTANCE.kuudraRadarVanillaMarkerColor, -1);
+					INSTANCE.kuudraRadarVanillaMarkerColor = parsedVanillaMarker >= 0
+							? com.wish.client.color.ColorUtils.formatHexRgb(parsedVanillaMarker) : "#00FF00";
 					if (Float.isNaN(INSTANCE.catPawTrailScale) || INSTANCE.catPawTrailScale <= 0.1f) {
 						INSTANCE.catPawTrailScale = 1.0f;
 					} else {

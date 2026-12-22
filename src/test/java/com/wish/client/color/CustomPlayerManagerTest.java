@@ -138,4 +138,13 @@ class CustomPlayerManagerTest {
         assertEquals(10, mergedRemote.particleId());
         assertEquals("#112233", mergedRemote.cosmeticColor());
     }
+
+    @Test
+    void extractColor1RgbParsesPrimaryColorForBadgeGlow() {
+        assertEquals(0xFFC6F9, CustomPlayerManager.extractColor1Rgb("WAVE:#FFC6F9:#7B0000", 0xFFFFFF));
+        assertEquals(0xFF009F, CustomPlayerManager.extractColor1Rgb("GRADIENT:#FF009F:#00E6FF", 0xFFFFFF));
+        assertEquals(0x00F9FF, CustomPlayerManager.extractColor1Rgb("#00F9FF", 0xFFFFFF));
+        assertEquals(0x123456, CustomPlayerManager.extractColor1Rgb("INVALID", 0x123456));
+        assertEquals(0x123456, CustomPlayerManager.extractColor1Rgb(null, 0x123456));
+    }
 }

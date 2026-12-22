@@ -3,6 +3,7 @@ package com.wish.client.gui;
 import com.wish.client.color.ColorUtils;
 import com.wish.client.config.ModConfig;
 import com.wish.client.features.GhostBlockManager;
+import com.wish.client.features.KuudraManager;
 import com.wish.client.features.visual.LyricsManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -33,6 +34,8 @@ public class WishConfigScreen extends Screen {
     private static final int COLOR_POPUP_LYRICS = 3;
     private static final int COLOR_POPUP_MINESHAFT_PORTAL = 4;
     private static final int COLOR_POPUP_CAT_PAW = 5;
+    private static final int COLOR_POPUP_KUUDRA_LAVA = 6;
+    private static final int COLOR_POPUP_REND_BONE_SPOT = 7;
     private static final int COLOR_POPUP_W = ColorWheelPicker.WIDGET_W + 20;
     private static final int COLOR_POPUP_H = 26 + ColorWheelPicker.WIDGET_H + 6;
 
@@ -49,6 +52,7 @@ public class WishConfigScreen extends Screen {
     private int miningScrollY = 0;
     private int visualScrollY = 0;
     private int slayerScrollY = 0;
+    private int kuudraScrollY = 0;
     private static boolean lyricsSectionOpen = false;
     private static boolean timeChangerSectionOpen = false;
     private static boolean weatherChangerSectionOpen = false;
@@ -62,15 +66,23 @@ public class WishConfigScreen extends Screen {
     private static boolean chatChannelsOpen = false;
     private static boolean funCommandsOpen = false;
     private static boolean utilityCommandsOpen = false;
+    private static boolean autoRequeueSectionOpen = false;
     private static boolean dungeonCustomBlocksOpen = false;
     private static boolean slayerCarryOpen = false;
     private static boolean lagTimeLostOpen = false;
     private static boolean miningAutomatonOpen = false;
     private static boolean miningMineshaftOpen = false;
+    private static boolean kuudraLavaSectionOpen = false;
+    private static boolean kuudraLagSectionOpen = false;
+    private static boolean kuudraRadarSectionOpen = false;
+    private static boolean kuudraRendSectionOpen = false;
+    private static boolean kuudraPullTimerOpen = false;
+    private static boolean kuudraBoneSpotOpen = false;
     private static boolean songSettingsOpen = false;
-    private static final int UTILITY_COMMAND_COUNT = 4;
+    private static final int UTILITY_COMMAND_COUNT = 20;
     private boolean hexInputFocused = false;
     private boolean spoofInputFocused = false;
+    private boolean pullTextInputFocused = false;
     private int spoofCursor = 0;
     private boolean textInputActive = false;
     private boolean editingColor2 = false;
@@ -187,6 +199,7 @@ public class WishConfigScreen extends Screen {
     private boolean hasFocusedTextInput() {
         return spoofInputFocused
                 || hexInputFocused
+                || pullTextInputFocused
                 || (activeTab == 7 && wordReplacerSection.isInputFocused());
     }
 
@@ -235,6 +248,7 @@ public class WishConfigScreen extends Screen {
         if (activeTab == 3) return COLOR_POPUP_SLAYER;
         if (activeTab == 6) return COLOR_POPUP_AUTOMATON;
         if (activeTab == 7) return COLOR_POPUP_LYRICS;
+        if (activeTab == 9) return COLOR_POPUP_KUUDRA_LAVA;
         return 0;
     }
 
@@ -254,6 +268,12 @@ public class WishConfigScreen extends Screen {
         if (target == COLOR_POPUP_CAT_PAW) {
             return ModConfig.INSTANCE.catPawTrailColor;
         }
+        if (target == COLOR_POPUP_KUUDRA_LAVA) {
+            return ModConfig.INSTANCE.kuudraLavaColor;
+        }
+        if (target == COLOR_POPUP_REND_BONE_SPOT) {
+            return ModConfig.INSTANCE.rendBoneAimSpotColor;
+        }
         return editingColor2 && ModConfig.INSTANCE.pseudoAnimation >= 2
                 ? ModConfig.INSTANCE.customHexColor2
                 : ModConfig.INSTANCE.customHexColor;
@@ -270,6 +290,11 @@ public class WishConfigScreen extends Screen {
             ModConfig.INSTANCE.lyricsColor = hex;
         } else if (target == COLOR_POPUP_CAT_PAW) {
             ModConfig.INSTANCE.catPawTrailColor = hex;
+        } else if (target == COLOR_POPUP_KUUDRA_LAVA) {
+            ModConfig.INSTANCE.kuudraLavaColor = hex;
+            KuudraManager.syncFromConfig(false);
+        } else if (target == COLOR_POPUP_REND_BONE_SPOT) {
+            ModConfig.INSTANCE.rendBoneAimSpotColor = hex;
         } else if (editingColor2 && ModConfig.INSTANCE.pseudoAnimation >= 2) {
             ModConfig.INSTANCE.customHexColor2 = hex;
         } else {
@@ -278,8 +303,19 @@ public class WishConfigScreen extends Screen {
     }
 
     private void closeColorPopup(boolean saveConfig) {
+        boolean wasKuudraLava = (openColorPopupTarget == COLOR_POPUP_KUUDRA_LAVA);
+        boolean wasBoneSpot = (openColorPopupTarget == COLOR_POPUP_REND_BONE_SPOT);
         openColorPopupTarget = COLOR_POPUP_NONE;
         hexInputFocused = false;
+        if (wasKuudraLava) {
+            ModConfig.INSTANCE.kuudraLavaColor = KuudraManager.sanitizeLavaColorHex(ModConfig.INSTANCE.kuudraLavaColor);
+            ModConfig.INSTANCE.kuudraLavaAlpha = KuudraManager.clampLavaAlpha(ModConfig.INSTANCE.kuudraLavaAlpha);
+            KuudraManager.syncFromConfig(true);
+        }
+        if (wasBoneSpot) {
+            ModConfig.INSTANCE.rendBoneAimSpotColor = com.wish.client.features.rend.RendBoneAimSpotMath.sanitizeColorHex(ModConfig.INSTANCE.rendBoneAimSpotColor);
+            ModConfig.INSTANCE.rendBoneAimSpotAlpha = com.wish.client.features.rend.RendBoneAimSpotMath.clampAlpha(ModConfig.INSTANCE.rendBoneAimSpotAlpha);
+        }
         if (saveConfig) {
             ModConfig.INSTANCE.save();
         }
@@ -298,6 +334,10 @@ public class WishConfigScreen extends Screen {
         if (target == COLOR_POPUP_LYRICS) {
             float rawAlpha = ModConfig.INSTANCE.lyricsAlpha;
             selectedAlpha = Float.isNaN(rawAlpha) ? 1.0f : Math.max(0.0f, Math.min(1.0f, rawAlpha));
+        } else if (target == COLOR_POPUP_KUUDRA_LAVA) {
+            selectedAlpha = KuudraManager.clampLavaAlpha(ModConfig.INSTANCE.kuudraLavaAlpha);
+        } else if (target == COLOR_POPUP_REND_BONE_SPOT) {
+            selectedAlpha = com.wish.client.features.rend.RendBoneAimSpotMath.clampAlpha(ModConfig.INSTANCE.rendBoneAimSpotAlpha);
         } else {
             selectedAlpha = 1.0f;
         }
@@ -361,6 +401,7 @@ public class WishConfigScreen extends Screen {
         activeVisualDropdown = 0;
         hexInputFocused = false;
         spoofInputFocused = false;
+        pullTextInputFocused = false;
         updateHSBFromConfig();
     }
 
@@ -405,6 +446,8 @@ public class WishConfigScreen extends Screen {
             case COLOR_POPUP_MINESHAFT_PORTAL -> "Mineshaft Glow Color";
             case COLOR_POPUP_LYRICS -> "3D Lyrics Color";
             case COLOR_POPUP_CAT_PAW -> "Cat Paw Trail Color";
+            case COLOR_POPUP_KUUDRA_LAVA -> "Kuudra Lava Water Color";
+            case COLOR_POPUP_REND_BONE_SPOT -> "Bonemerang Aim Spot Color";
             default -> "Color";
         };
         g.text(font, title, popX + 10, popY + 8, 0xFFFFFFFF);
@@ -424,7 +467,7 @@ public class WishConfigScreen extends Screen {
         if (curHex == null || curHex.isEmpty()) {
             curHex = "#FFFFFF";
         }
-        boolean supportsAlpha = (openColorPopupTarget == COLOR_POPUP_LYRICS);
+        boolean supportsAlpha = (openColorPopupTarget == COLOR_POPUP_LYRICS || openColorPopupTarget == COLOR_POPUP_KUUDRA_LAVA || openColorPopupTarget == COLOR_POPUP_REND_BONE_SPOT);
         renderColorWheelBlock(g, popX + 10, popY + 26, COLOR_POPUP_W - 20, curHex, supportsAlpha, colAccent, mx, my);
     }
 
@@ -537,7 +580,9 @@ public class WishConfigScreen extends Screen {
         if (openCategoryPopup == 0 && barAnim <= 0.05f && (activeTab == 1 || activeTab == 5 || activeTab == 8)) {
             int sliderBoxX = this.width / 2 + 55;
             int targetCrossX = (activeTab == 5 || activeTab == 8) ? ((vertX + sliderBoxX) / 2 - 20) : (lineX - 120);
-            int targetVisualCenterY = (activeTab == 5 || activeTab == 8) ? (this.height / 2 + 25) : (this.height / 2 + 45);
+            int targetVisualCenterY = (activeTab == 8)
+                    ? (this.height / 2 + 42)
+                    : (activeTab == 5 ? (this.height / 2 + 35) : (this.height / 2 + 45));
 
             int crossX = targetCrossX;
             int visualCenterY = targetVisualCenterY;
@@ -602,7 +647,7 @@ public class WishConfigScreen extends Screen {
                 isCategoryActive = (activeTab == 1 || activeTab == 5 || activeTab == 8);
                 isPopupOpen = (openCategoryPopup == 1);
             } else if (i == 1) {
-                isCategoryActive = (activeTab == 0 || activeTab == 2 || activeTab == 3 || activeTab == 6 || activeTab == 7);
+                isCategoryActive = (activeTab == 0 || activeTab == 2 || activeTab == 3 || activeTab == 6 || activeTab == 7 || activeTab == 9);
                 isPopupOpen = (openCategoryPopup == 2);
             } else if (i == 2) {
                 isCategoryActive = (activeTab == 4);
@@ -671,6 +716,7 @@ public class WishConfigScreen extends Screen {
                 else if (activeTab == 4) menuTitle = "MISC SETTING";
                 else if (activeTab == 6) menuTitle = "MINING";
                 else if (activeTab == 7) menuTitle = "VISUAL";
+                else if (activeTab == 9) menuTitle = "KUUDRA";
 
                 g.text(font, "§l" + menuTitle, cx, cy, colAccent);
                 cy += 25;
@@ -701,6 +747,10 @@ public class WishConfigScreen extends Screen {
             if (utilityCommandsOpen) {
                 int utilBtnH = 16;
                 totalContentH += ((UTILITY_COMMAND_COUNT + 1) / 2) * (utilBtnH + 3) + 4;
+            }
+            totalContentH += hH + 4;
+            if (autoRequeueSectionOpen) {
+                totalContentH += 30 + (ROW_H + 4) * 2;
             }
 
             int maxScroll = Math.max(0, totalContentH - clipHeight);
@@ -801,13 +851,41 @@ public class WishConfigScreen extends Screen {
             cy += hH + 4;
 
             if (utilityCommandsOpen) {
-                String[] utilLabels = {"!song", "!calcata", "!calca50", "!calm1-7"};
-                boolean[] utilStates = {ModConfig.INSTANCE.enableSong, ModConfig.INSTANCE.enableCalcata, ModConfig.INSTANCE.enableCalca50, ModConfig.INSTANCE.enableCalm};
+                String[] utilLabels = {
+                    "!song", "!calcata", "!calca50", "!calm1-7",
+                    "!warp", "!coords", "!allinvite", "!kick",
+                    "!pt", "!reinvite", "!ping", "!tps",
+                    "!fps", "!dt", "!invite", "!f1-7/m1-7/t1-5",
+                    "!time", "!demote", "!promote", "!ko"
+                };
+                boolean[] utilStates = {
+                    ModConfig.INSTANCE.enableSong, ModConfig.INSTANCE.enableCalcata, ModConfig.INSTANCE.enableCalca50, ModConfig.INSTANCE.enableCalm,
+                    ModConfig.INSTANCE.enableUtilWarp, ModConfig.INSTANCE.enableUtilCoords, ModConfig.INSTANCE.enableUtilAllinvite, ModConfig.INSTANCE.enableUtilKick,
+                    ModConfig.INSTANCE.enableUtilPt, ModConfig.INSTANCE.enableUtilReinvite, ModConfig.INSTANCE.enableUtilPing, ModConfig.INSTANCE.enableUtilTps,
+                    ModConfig.INSTANCE.enableUtilFps, ModConfig.INSTANCE.enableUtilDt, ModConfig.INSTANCE.enableUtilInvite, ModConfig.INSTANCE.enableUtilQueue,
+                    ModConfig.INSTANCE.enableUtilTime, ModConfig.INSTANCE.enableUtilDemote, ModConfig.INSTANCE.enableUtilPromote, ModConfig.INSTANCE.enableUtilKickOffline
+                };
                 String[] utilDescs = {
                     "§fSend: §e!song\n§7say: <title> - <artist>",
                     "§fSend: §e!calcata <level> [floor] [player]\n§7say: <player> needs <X> <Floor> runs to reach Cata <Target>",
                     "§fSend: §e!calca50 [player]\n§7say: <player> needs <X> M7 runs to reach Class Avg 50 (Arch, Bers, Heal, Mage, Tank)",
-                    "§fSend: §e!calm<1-7> [player] [normal|master]\n§7say: <player> needs <X> M<1-7> runs to finish boss collection"
+                    "§fSend: §e!calm<1-7> [player] [normal|master]\n§7say: <player> needs <X> M<1-7> runs to finish boss collection",
+                    "§fParty: §e!warp / !w\n§7Runs /p warp",
+                    "§fSend: §e!coords / !co\n§7Replies with your current x, y, z",
+                    "§fParty: §e!allinvite / !allinv / !ai\n§7Runs /p settings allinvite",
+                    "§fParty: §e!kick / !k <player>\n§7Runs /p kick <player>",
+                    "§fParty: §e!pt [player] / !ptme\n§7Runs /p transfer <player>",
+                    "§fParty: §e!reinvite / !reinv [player]\n§7Kicks & re-invites after 3s (or leaves & auto-accepts if self)",
+                    "§fSend: §e!ping\n§7Replies with your latency in ms",
+                    "§fSend: §e!tps\n§7Replies with estimated server TPS",
+                    "§fSend: §e!fps\n§7Replies with your current FPS",
+                    "§fParty: §e!dt [reason]\n§7Reminds party about downtime when run ends",
+                    "§fParty: §e!invite <player> / !inv\n§7Runs /p invite <player>",
+                    "§fParty: §e!f1-7 / !m1-7 / !t1-5\n§7Runs /joininstance for that floor or Kuudra tier",
+                    "§fSend: §e!time\n§7Replies with your local clock time",
+                    "§fParty: §e!demote / !d [player]\n§7Runs /p demote <player>",
+                    "§fParty: §e!promote / !p [player]\n§7Runs /p promote <player>",
+                    "§fParty: §e!ko / !kickoffline\n§7Runs /p kickoffline"
                 };
 
                 int btnW = (cw - 6) / 2;
@@ -861,6 +939,36 @@ public class WishConfigScreen extends Screen {
                     }
                 }
                 cy += ((utilLabels.length + 1) / 2) * (btnH + 3) + 4;
+            }
+
+            int arHeaderY = cy;
+            boolean arHeaderHover = (mx >= cx && mx < cx + cw && my >= Math.max(arHeaderY, clipTop) && my < Math.min(arHeaderY + hH, clipBottom));
+            RenderUtils.fillRoundedRect(g, cx, arHeaderY, cw, hH, 4, autoRequeueSectionOpen ? colHover : (arHeaderHover ? 0x44444455 : 0x2A2A2E55));
+            RenderUtils.drawGradientOutline(g, cx, arHeaderY, cw, hH, 4, autoRequeueSectionOpen ? colAccent : 0x55888888, 0x22444444);
+            g.text(font, (autoRequeueSectionOpen ? "▼ " : "▶ ") + "Auto Requeue", cx + 8, arHeaderY + 7, COL_TEXT);
+            int arDotSize = 8;
+            int arDotX = cx + cw - arDotSize - 10;
+            int arDotY = arHeaderY + 7;
+            RenderUtils.fillRoundedRect(g, arDotX, arDotY, arDotSize, arDotSize, 4, ModConfig.INSTANCE.enableAutoRequeue ? colAccent : COL_OFF);
+            RenderUtils.drawGradientOutline(g, arDotX, arDotY, arDotSize, arDotSize, 4, 0x44FFFFFF, 0x11000000);
+            if (arHeaderHover) {
+                hoveredTooltipTitle = "Auto Requeue";
+                hoveredTooltipDesc = "Automatically runs /instancerequeue after Dungeon or Kuudra runs.";
+            }
+            cy += hH + 4;
+
+            if (autoRequeueSectionOpen) {
+                cy = renderSlider(g, font, cx + 10, cy, cw - 10, "Requeue Delay (s)", ModConfig.INSTANCE.autoRequeueDelaySec, mx, my, 25,
+                        com.wish.client.features.AutoRequeueManager.MIN_DELAY_SEC,
+                        com.wish.client.features.AutoRequeueManager.MAX_DELAY_SEC);
+                cy = renderToggle(
+                        g, font, cx + 10, cy, cw - 10, "Cancel on !dt", ModConfig.INSTANCE.enableAutoRequeueCancelOnDt, mx, my,
+                        "Cancel on !dt", "Cancels auto requeue if someone types !dt in party chat."
+                );
+                cy = renderToggle(
+                        g, font, cx + 10, cy, cw - 10, "Cancel on Leave / Kick", ModConfig.INSTANCE.enableAutoRequeueCancelOnLeave, mx, my,
+                        "Cancel on Leave / Kick", "Cancels auto requeue if a player leaves, disconnects, is kicked, or disbands."
+                );
             }
 
             g.disableScissor();
@@ -1142,7 +1250,8 @@ public class WishConfigScreen extends Screen {
             cy += hH + 4;
 
             if (dungeonCustomBlocksOpen) {
-                cy = renderToggle(g, font, cx + 10, cy, cw - 10, "Glass Pad", GhostBlockManager.isGlassGhostBlocksEnabled, mx, my, null, null);
+                cy = renderToggle(g, font, cx + 10, cy, cw - 10, "Platform Block", GhostBlockManager.isPlatformGhostBlocksEnabled, mx, my, "Platform Block", "Toggles all custom blocks except glass pillars.");
+                cy = renderToggle(g, font, cx + 10, cy, cw - 10, "Glass Pillar", GhostBlockManager.isGlassGhostBlocksEnabled, mx, my, "Glass Pillar", "Toggles only the glass pillar custom blocks.");
             }
 
             int h2Y = cy;
@@ -1237,8 +1346,7 @@ public class WishConfigScreen extends Screen {
             int clipHeight = clipBottom - clipTop;
 
             int hH = 22;
-            int noteH = 80;
-            int totalContentH = getMiningContentHeight(hH, noteH);
+            int totalContentH = getMiningContentHeight(hH);
 
             int maxScroll = Math.max(0, totalContentH - clipHeight);
             if (miningScrollY > maxScroll) miningScrollY = maxScroll;
@@ -1266,7 +1374,6 @@ public class WishConfigScreen extends Screen {
             if (miningAutomatonOpen) {
                 cy = renderToggle(g, font, cx + 10, cy, cw - 10, "Tracker HUD", ModConfig.INSTANCE.enableAutomatonTracker, mx, my, "Tracker HUD", "Toggle on-screen Automaton Tracker overlay");
                 cy = renderToggle(g, font, cx + 10, cy, cw - 10, "City Tracker", ModConfig.INSTANCE.enablePrecursorCityScanner, mx, my, "City Tracker", "Locate and show waypoint to Precursor City");
-                cy = renderToggle(g, font, cx + 10, cy, cw - 10, "Enable if you have Crystal Hollows Sack", ModConfig.INSTANCE.automatonSackMode, mx, my, "Crystal Hollows Sack", "ON: Drops are tracked via Sacks only, prevents Bazaar sell offers from counting as fake drops. Turn OFF only if you don't have a Crystal Hollows Sack.");
                 cy = renderSlider(g, font, cx + 10, cy, cw - 10, "Pause Timeout", (float) ModConfig.INSTANCE.automatonPauseTimeout, mx, my, 10, 1.0f, 20.0f);
 
                 cy = renderGlowColorRow(
@@ -1275,19 +1382,6 @@ public class WishConfigScreen extends Screen {
                         ModConfig.INSTANCE.automatonGlowColor, 0xFFFFFFFF,
                         COLOR_POPUP_AUTOMATON, colAccent, mx, my, null, null
                 );
-
-                int noteX = cx + 10;
-                int noteW = cw - 10;
-                RenderUtils.fillRoundedRect(g, noteX, cy, noteW, noteH, 5, 0x3314141E);
-                RenderUtils.drawGradientOutline(g, noteX, cy, noteW, noteH, 5, 0x33FFFFFF, 0x11FFFFFF);
-
-                g.text(font, "💡 Important Notes", noteX + 8, cy + 6, COL_TEXT);
-                g.text(font, "• Click [Session]/[Total] or [Sell]/[Instasell] on GUI", noteX + 8, cy + 18, COL_TEXT);
-                g.text(font, "• /wish automatonresetsession to reset session stats", noteX + 8, cy + 30, COL_TEXT);
-                g.text(font, "• /wish automatonresettotal to reset total lifetime stats", noteX + 8, cy + 42, COL_TEXT);
-                g.text(font, "• Sacks: ON = Sacks only | OFF = Inventory drops", noteX + 8, cy + 54, COL_TEXT);
-                g.text(font, "• Precursor City only - detection range 150m", noteX + 8, cy + 66, COL_TEXT);
-                cy += noteH + 6;
             }
 
             int mhY = cy;
@@ -1595,6 +1689,214 @@ public class WishConfigScreen extends Screen {
                 RenderUtils.fillRoundedRect(g, scrollTrackX, barY, 3, barH, 1, colAccentDim);
             }
 
+        } else if (activeTab == 9) {
+            int clipTop = py + 40;
+            int clipBottom = py + WIN_H - 10;
+            int clipHeight = clipBottom - clipTop;
+
+            int hH = 22;
+            int totalContentH = (hH + 4) * 4;
+            if (kuudraLavaSectionOpen) {
+                totalContentH += (ROW_H + 4);
+            }
+            if (kuudraLagSectionOpen) {
+                totalContentH += (ROW_H + 4);
+            }
+            if (kuudraRadarSectionOpen) {
+                totalContentH += (ROW_H + 4) * 3;
+            }
+            if (kuudraRendSectionOpen) {
+                totalContentH += (ROW_H + 4) * 2 + (hH + 4) * 2;
+                if (kuudraPullTimerOpen) {
+                    totalContentH += (ROW_H + 4) + 30;
+                }
+                if (kuudraBoneSpotOpen) {
+                    totalContentH += (ROW_H + 4) + 30;
+                }
+            }
+
+            int maxScroll = Math.max(0, totalContentH - clipHeight);
+            if (kuudraScrollY > maxScroll) kuudraScrollY = maxScroll;
+            if (kuudraScrollY < 0) kuudraScrollY = 0;
+
+            g.enableScissor(cx - 2, clipTop, cx + cw + 4, clipBottom);
+            cy -= kuudraScrollY;
+
+            int dotSize = 8;
+            int lavaHY = cy;
+            boolean lavaHHover = (mx >= cx && mx < cx + cw && my >= Math.max(lavaHY, clipTop) && my < Math.min(lavaHY + hH, clipBottom));
+            RenderUtils.fillRoundedRect(g, cx, lavaHY, cw, hH, 4, kuudraLavaSectionOpen ? colHover : (lavaHHover ? 0x44444455 : 0x2A2A2E55));
+            RenderUtils.drawGradientOutline(g, cx, lavaHY, cw, hH, 4, kuudraLavaSectionOpen ? colAccent : 0x55888888, 0x22444444);
+            g.text(font, (kuudraLavaSectionOpen ? "▼ " : "▶ ") + "Translucent Lava", cx + 8, lavaHY + 7, COL_TEXT);
+
+            int dotX = cx + cw - dotSize - 10;
+            int dotY = lavaHY + 7;
+            RenderUtils.fillRoundedRect(g, dotX, dotY, dotSize, dotSize, 4, ModConfig.INSTANCE.enableKuudraTranslucentLava ? colAccent : COL_OFF);
+            RenderUtils.drawGradientOutline(g, dotX, dotY, dotSize, dotSize, 4, 0x44FFFFFF, 0x11000000);
+            cy += hH + 4;
+
+            if (kuudraLavaSectionOpen) {
+                boolean colorRowHover = (mx >= cx + 10 && mx < cx + cw && my >= Math.max(cy, clipTop) && my < Math.min(cy + ROW_H, clipBottom));
+                RenderUtils.fillRoundedRect(g, cx + 10, cy, cw - 10, ROW_H, 4, colorRowHover ? 0x443A3A42 : 0x2A2A2E33);
+                RenderUtils.drawGradientOutline(g, cx + 10, cy, cw - 10, ROW_H, 4, openColorPopupTarget == COLOR_POPUP_KUUDRA_LAVA ? colAccent : (colorRowHover ? 0x66888888 : 0x33555555), 0x22222222);
+                g.text(font, "Water Color & Opacity", cx + 18, cy + 7, COL_TEXT);
+                if (colorRowHover) {
+                    hoveredTooltipTitle = "Water Color & Opacity";
+                    hoveredTooltipDesc = "Customize the color and translucency of the water replacing lava.";
+                }
+
+                int lavaPreviewArgb = KuudraManager.getTranslucentLavaArgb();
+                int rowSwatchX = computeColorSwatchX(cx + 10, cw - 10, false);
+                int rowSwatchY = cy + (ROW_H - SWATCH_H) / 2;
+                renderColorSwatchButton(g, rowSwatchX, rowSwatchY, lavaPreviewArgb, openColorPopupTarget == COLOR_POPUP_KUUDRA_LAVA, true, colAccent, mx, my);
+                cy += ROW_H + 4;
+            }
+
+            int lagHY = cy;
+            boolean lagHHover = (mx >= cx && mx < cx + cw && my >= Math.max(lagHY, clipTop) && my < Math.min(lagHY + hH, clipBottom));
+            RenderUtils.fillRoundedRect(g, cx, lagHY, cw, hH, 4, kuudraLagSectionOpen ? colHover : (lagHHover ? 0x44444455 : 0x2A2A2E55));
+            RenderUtils.drawGradientOutline(g, cx, lagHY, cw, hH, 4, kuudraLagSectionOpen ? colAccent : 0x55888888, 0x22444444);
+            g.text(font, (kuudraLagSectionOpen ? "▼ " : "▶ ") + "Time Lost to Lag", cx + 8, lagHY + 7, COL_TEXT);
+            RenderUtils.fillRoundedRect(g, dotX, lagHY + 7, dotSize, dotSize, 4, ModConfig.INSTANCE.enableKuudraLagTracker ? colAccent : COL_OFF);
+            RenderUtils.drawGradientOutline(g, dotX, lagHY + 7, dotSize, dotSize, 4, 0x44FFFFFF, 0x11000000);
+            cy += hH + 4;
+
+            if (kuudraLagSectionOpen) {
+                cy = renderToggle(
+                        g, font, cx + 10, cy, cw - 10, "Send in Party Chat", ModConfig.INSTANCE.sendKuudraLagTimeLost, mx, my,
+                        "Send in Party Chat", "Posts total time lost to server/TPS lag in /pc when the Kuudra run ends."
+                );
+            }
+
+            int radarHY = cy;
+            boolean radarHHover = (mx >= cx && mx < cx + cw && my >= Math.max(radarHY, clipTop) && my < Math.min(radarHY + hH, clipBottom));
+            RenderUtils.fillRoundedRect(g, cx, radarHY, cw, hH, 4, kuudraRadarSectionOpen ? colHover : (radarHHover ? 0x44444455 : 0x2A2A2E55));
+            RenderUtils.drawGradientOutline(g, cx, radarHY, cw, hH, 4, kuudraRadarSectionOpen ? colAccent : 0x55888888, 0x22444444);
+            g.text(font, (kuudraRadarSectionOpen ? "▼ " : "▶ ") + "Kuudra Map", cx + 8, radarHY + 7, COL_TEXT);
+            RenderUtils.fillRoundedRect(g, dotX, radarHY + 7, dotSize, dotSize, 4, ModConfig.INSTANCE.enableKuudraRadar ? colAccent : COL_OFF);
+            RenderUtils.drawGradientOutline(g, dotX, radarHY + 7, dotSize, dotSize, 4, 0x44FFFFFF, 0x11000000);
+            cy += hH + 4;
+
+            if (kuudraRadarSectionOpen) {
+                cy = renderToggle(
+                        g, font, cx + 10, cy, cw - 10, "Vanilla Head Marker", ModConfig.INSTANCE.kuudraRadarVanillaMarker, mx, my,
+                        "Vanilla Head Marker", "Uses a colored directional marker instead of player skin heads."
+                );
+                cy = renderToggle(
+                        g, font, cx + 10, cy, cw - 10, "Animate Player Heads", ModConfig.INSTANCE.kuudraRadarAnimateHeads, mx, my,
+                        "Animate Player Heads", "Smoothly interpolates player movement and rotates head icons with facing direction."
+                );
+                cy = renderToggle(
+                        g, font, cx + 10, cy, cw - 10, "Show Player Names", ModConfig.INSTANCE.kuudraRadarShowNames, mx, my,
+                        "Show Player Names", "Displays teammate names beneath their head icons on the map."
+                );
+            }
+
+            int rendHY = cy;
+            boolean rendHHover = (mx >= cx && mx < cx + cw && my >= Math.max(rendHY, clipTop) && my < Math.min(rendHY + hH, clipBottom));
+            RenderUtils.fillRoundedRect(g, cx, rendHY, cw, hH, 4, kuudraRendSectionOpen ? colHover : (rendHHover ? 0x44444455 : 0x2A2A2E55));
+            RenderUtils.drawGradientOutline(g, cx, rendHY, cw, hH, 4, kuudraRendSectionOpen ? colAccent : 0x55888888, 0x22444444);
+            g.text(font, (kuudraRendSectionOpen ? "▼ " : "▶ ") + "Rend Kuudra T5", cx + 8, rendHY + 7, COL_TEXT);
+            RenderUtils.fillRoundedRect(g, dotX, rendHY + 7, dotSize, dotSize, 4, ModConfig.INSTANCE.enableRendDebugger ? colAccent : COL_OFF);
+            RenderUtils.drawGradientOutline(g, dotX, rendHY + 7, dotSize, dotSize, 4, 0x44FFFFFF, 0x11000000);
+            cy += hH + 4;
+
+            if (kuudraRendSectionOpen) {
+                cy = renderToggle(
+                        g, font, cx + 10, cy, cw - 10, "Only in Kuudra", ModConfig.INSTANCE.rendOnlyInKuudra, mx, my,
+                        "Only in Kuudra", "Only tracks Bonemerang and Pull Timer inside Kuudra. Disable to test anywhere."
+                );
+                cy = renderToggle(
+                        g, font, cx + 10, cy, cw - 10, "Rend P4 HUD & Tips", ModConfig.INSTANCE.enableRendDebugHud, mx, my,
+                        "Rend P4 HUD & Tips", "Toggles live Kuudra P4 HUD, setup buffs (Reaper/Rag/SOTB/Tox/Terror/Pet) & improvement tips."
+                );
+
+                int ptHY = cy;
+                boolean ptHHover = (mx >= cx + 10 && mx < cx + cw && my >= Math.max(ptHY, clipTop) && my < Math.min(ptHY + hH, clipBottom));
+                RenderUtils.fillRoundedRect(g, cx + 10, ptHY, cw - 10, hH, 4, kuudraPullTimerOpen ? colHover : (ptHHover ? 0x44444455 : 0x2A2A2E55));
+                RenderUtils.drawGradientOutline(g, cx + 10, ptHY, cw - 10, hH, 4, kuudraPullTimerOpen ? colAccent : 0x55888888, 0x22444444);
+                g.text(font, (kuudraPullTimerOpen ? "▼ " : "▶ ") + "Pull Timer (0% -> 100%)", cx + 18, ptHY + 7, COL_TEXT);
+                RenderUtils.fillRoundedRect(g, dotX, ptHY + 7, dotSize, dotSize, 4, ModConfig.INSTANCE.rendPullCue ? colAccent : COL_OFF);
+                RenderUtils.drawGradientOutline(g, dotX, ptHY + 7, dotSize, dotSize, 4, 0x44FFFFFF, 0x11000000);
+                if (ptHHover) {
+                    hoveredTooltipTitle = "Pull Timer (0% -> 100%)";
+                    hoveredTooltipDesc = "Fills 0% -> 100% after throwing Bonemerang and displays your custom pull text + ding at 100%.";
+                }
+                cy += hH + 4;
+
+                if (kuudraPullTimerOpen) {
+                    boolean textHover = (mx >= cx + 20 && mx < cx + cw && my >= Math.max(cy, clipTop) && my < Math.min(cy + ROW_H, clipBottom));
+                    RenderUtils.fillRoundedRect(g, cx + 20, cy, cw - 20, ROW_H, 4, pullTextInputFocused ? 0x553A3A50 : (textHover ? 0x443A3A42 : 0x2A2A2E33));
+                    RenderUtils.drawGradientOutline(g, cx + 20, cy, cw - 20, ROW_H, 4, pullTextInputFocused ? colAccent : (textHover ? 0x66888888 : 0x33555555), 0x22222222);
+                    g.text(font, "Pull Text", cx + 28, cy + 7, COL_TEXT);
+                    String curPullText = ModConfig.INSTANCE.rendPullCueText != null ? ModConfig.INSTANCE.rendPullCueText : "PULL NOW!";
+                    String displayPull = pullTextInputFocused && (System.currentTimeMillis() / 500) % 2 == 0 ? curPullText + "_" : curPullText;
+                    int boxW = 130;
+                    int boxX = cx + cw - boxW - 8;
+                    RenderUtils.fillRoundedRect(g, boxX, cy + 3, boxW, ROW_H - 6, 3, 0x66121218);
+                    RenderUtils.drawGradientOutline(g, boxX, cy + 3, boxW, ROW_H - 6, 3, pullTextInputFocused ? colAccent : 0x44777777, 0x22222222);
+                    g.text(font, displayPull, boxX + 6, cy + 7, 0xFF55FF55);
+                    if (textHover) {
+                        hoveredTooltipTitle = "Pull Text";
+                        hoveredTooltipDesc = "Click and type the text displayed when the Pull Timer reaches 100%.";
+                    }
+                    cy += ROW_H + 4;
+
+                    cy = renderSlider(g, font, cx + 20, cy, cw - 20, "Ping Delay (ms)", ModConfig.INSTANCE.rendPullPingMs, mx, my, 23, 0.0f, 300.0f);
+                }
+
+                int bsHY = cy;
+                boolean bsHHover = (mx >= cx + 10 && mx < cx + cw && my >= Math.max(bsHY, clipTop) && my < Math.min(bsHY + hH, clipBottom));
+                RenderUtils.fillRoundedRect(g, cx + 10, bsHY, cw - 10, hH, 4, kuudraBoneSpotOpen ? colHover : (bsHHover ? 0x44444455 : 0x2A2A2E55));
+                RenderUtils.drawGradientOutline(g, cx + 10, bsHY, cw - 10, hH, 4, kuudraBoneSpotOpen ? colAccent : 0x55888888, 0x22444444);
+                g.text(font, (kuudraBoneSpotOpen ? "▼ " : "▶ ") + "Bonemerang Aim Spot", cx + 18, bsHY + 7, COL_TEXT);
+                RenderUtils.fillRoundedRect(g, dotX, bsHY + 7, dotSize, dotSize, 4, ModConfig.INSTANCE.enableRendBoneAimSpot ? colAccent : COL_OFF);
+                RenderUtils.drawGradientOutline(g, dotX, bsHY + 7, dotSize, dotSize, 4, 0x44FFFFFF, 0x11000000);
+                if (bsHHover) {
+                    hoveredTooltipTitle = "Bonemerang Aim Spot";
+                    hoveredTooltipDesc = "Highlights Kuudra's center aim zone for Bonemerang and turns green when aimed inside.";
+                }
+                cy += hH + 4;
+
+                if (kuudraBoneSpotOpen) {
+                    boolean spotColorHover = (mx >= cx + 20 && mx < cx + cw && my >= Math.max(cy, clipTop) && my < Math.min(cy + ROW_H, clipBottom));
+                    RenderUtils.fillRoundedRect(g, cx + 20, cy, cw - 20, ROW_H, 4, spotColorHover ? 0x443A3A42 : 0x2A2A2E33);
+                    RenderUtils.drawGradientOutline(g, cx + 20, cy, cw - 20, ROW_H, 4, openColorPopupTarget == COLOR_POPUP_REND_BONE_SPOT ? colAccent : (spotColorHover ? 0x66888888 : 0x33555555), 0x22222222);
+                    g.text(font, "Spot Color & Opacity", cx + 28, cy + 7, COL_TEXT);
+                    if (spotColorHover) {
+                        hoveredTooltipTitle = "Spot Color & Opacity";
+                        hoveredTooltipDesc = "Customize the fill/outline color and opacity when not locked on target.";
+                    }
+
+                    int spotPreviewArgb = com.wish.client.features.rend.RendBoneAimSpotMath.packArgb(
+                            com.wish.client.features.rend.RendBoneAimSpotMath.parseColorRgb(ModConfig.INSTANCE.rendBoneAimSpotColor),
+                            ModConfig.INSTANCE.rendBoneAimSpotAlpha
+                    );
+                    int spotSwatchX = computeColorSwatchX(cx + 20, cw - 20, false);
+                    int spotSwatchY = cy + (ROW_H - SWATCH_H) / 2;
+                    renderColorSwatchButton(g, spotSwatchX, spotSwatchY, spotPreviewArgb, openColorPopupTarget == COLOR_POPUP_REND_BONE_SPOT, true, colAccent, mx, my);
+                    cy += ROW_H + 4;
+
+                    cy = renderSlider(g, font, cx + 20, cy, cw - 20, "Spot Size (blocks)", ModConfig.INSTANCE.rendBoneAimSpotSize, mx, my, 24,
+                            com.wish.client.features.rend.RendBoneAimSpotMath.MIN_SIZE,
+                            com.wish.client.features.rend.RendBoneAimSpotMath.MAX_SIZE);
+                }
+            }
+
+            g.disableScissor();
+
+            if (maxScroll > 0) {
+                int scrollTrackX = cx + cw + 4;
+                int scrollTrackY = clipTop;
+                int scrollTrackW = 3;
+                int scrollTrackH = clipHeight;
+
+                RenderUtils.fillRoundedRect(g, scrollTrackX, scrollTrackY, scrollTrackW, scrollTrackH, 2, 0x22FFFFFF);
+                int barH = Math.max(16, (int)((float)clipHeight / (float)totalContentH * scrollTrackH));
+                int barY = scrollTrackY + (int)((float)kuudraScrollY / (float)maxScroll * (scrollTrackH - barH));
+                RenderUtils.fillRoundedRect(g, scrollTrackX, barY, scrollTrackW, barH, 2, colAccent);
+            }
+
         } else if (activeTab == 4) {
             int clipTop = py + 40;
             int clipBottom = py + WIN_H - 10;
@@ -1609,7 +1911,7 @@ public class WishConfigScreen extends Screen {
             g.enableScissor(cx, clipTop, cx + cw, clipBottom);
             cy -= miscScrollY;
 
-            cy = renderToggle(g, font, cx, cy, cw, "Check for Updates", ModConfig.INSTANCE.enableUpdateCheck, mx, my, "Check for Updates", "Shows a framed chat update alert 7s after joining a server or solo world when a newer release exists.");
+            cy = renderToggle(g, font, cx, cy, cw, "Check for Updates", ModConfig.INSTANCE.enableUpdateCheck, mx, my, "Check for Updates", "Shows a framed chat update alert 7s after joining and re-checks every hour when a newer release exists.");
             cy = renderToggle(g, font, cx, cy, cw, "Always in M7/F7 (Simulators)", ModConfig.INSTANCE.alwaysInM7F7, mx, my, null, null);
 
             boolean hoverCosmetic = (mx >= cx && mx < cx + cw && my >= cy && my < cy + ROW_H);
@@ -1815,8 +2117,8 @@ public class WishConfigScreen extends Screen {
 
         } else if (activeSubMenuCategory == 2) {
             int catY = sidebarStartY + categorySpacing;
-            String[] featLabels = {"Command", "Dungeon", "Slayer", "Mining", "Visual"};
-            int[] optYs = {catY - 36, catY - 18, catY, catY + 18, catY + 36};
+            String[] featLabels = {"Command", "Dungeon", "Slayer", "Mining", "Kuudra", "Visual"};
+            int[] optYs = {catY - 45, catY - 27, catY - 9, catY + 9, catY + 27, catY + 45};
 
             for (int k = 0; k < featLabels.length; k++) {
                 int y = optYs[k];
@@ -1963,6 +2265,11 @@ public class WishConfigScreen extends Screen {
         setHexForColorTarget(target, hex);
         if (target == COLOR_POPUP_LYRICS) {
             ModConfig.INSTANCE.lyricsAlpha = selectedAlpha;
+        } else if (target == COLOR_POPUP_KUUDRA_LAVA) {
+            ModConfig.INSTANCE.kuudraLavaAlpha = KuudraManager.clampLavaAlpha(selectedAlpha);
+            KuudraManager.syncFromConfig(false);
+        } else if (target == COLOR_POPUP_REND_BONE_SPOT) {
+            ModConfig.INSTANCE.rendBoneAimSpotAlpha = com.wish.client.features.rend.RendBoneAimSpotMath.clampAlpha(selectedAlpha);
         }
     }
 
@@ -2041,7 +2348,7 @@ public class WishConfigScreen extends Screen {
             newPct = Math.max(0.0f, Math.min(1.0f, newPct));
             int ticks = Math.round(newPct * 24000.0f);
             com.wish.client.features.visual.TimeManager.setCustomTicks(ticks);
-        } else if (draggingSlider >= 15 && draggingSlider <= 20) {
+        } else if (draggingSlider >= 15 && draggingSlider <= 23) {
             applyVisualSliderValue(draggingSlider, mx, cx, cw);
         }
 
@@ -2061,6 +2368,26 @@ public class WishConfigScreen extends Screen {
             ModConfig.INSTANCE.catPawTrailScale = 0.5f + pct * 1.5f;
         } else if (sliderId == 20) {
             ModConfig.INSTANCE.catPawTrailDuration = 1.0f + pct * 5.0f;
+        } else if (sliderId == 21) {
+            ModConfig.INSTANCE.kuudraRadarHeadScale = 0.40f + pct * 1.20f;
+        } else if (sliderId == 22) {
+            ModConfig.INSTANCE.kuudraRadarNameScale = 0.30f + pct * 0.90f;
+        } else if (sliderId == 23) {
+            float pingPct = (float) (mx - (cx + 20 + 8)) / (cw - 20 - 16);
+            pingPct = Math.max(0.0f, Math.min(1.0f, pingPct));
+            ModConfig.INSTANCE.rendPullPingMs = Math.round(pingPct * 60.0f) * 5;
+        } else if (sliderId == 24) {
+            float sizePct = (float) (mx - (cx + 20 + 8)) / (cw - 20 - 16);
+            sizePct = Math.max(0.0f, Math.min(1.0f, sizePct));
+            float rawSize = com.wish.client.features.rend.RendBoneAimSpotMath.MIN_SIZE
+                    + sizePct * (com.wish.client.features.rend.RendBoneAimSpotMath.MAX_SIZE - com.wish.client.features.rend.RendBoneAimSpotMath.MIN_SIZE);
+            ModConfig.INSTANCE.rendBoneAimSpotSize = Math.round(rawSize * 10.0f) / 10.0f;
+        } else if (sliderId == 25) {
+            float delayPct = (float) (mx - (cx + 10 + 8)) / (cw - 10 - 16);
+            delayPct = Math.max(0.0f, Math.min(1.0f, delayPct));
+            float rawDelay = com.wish.client.features.AutoRequeueManager.MIN_DELAY_SEC
+                    + delayPct * (com.wish.client.features.AutoRequeueManager.MAX_DELAY_SEC - com.wish.client.features.AutoRequeueManager.MIN_DELAY_SEC);
+            ModConfig.INSTANCE.autoRequeueDelaySec = Math.round(rawDelay * 2.0f) / 2.0f;
         }
     }
 
@@ -2141,7 +2468,7 @@ public class WishConfigScreen extends Screen {
                 return true;
             }
             if (mx >= popX && mx < popX + COLOR_POPUP_W && my >= popY && my < popY + COLOR_POPUP_H) {
-                boolean supportsAlpha = (openColorPopupTarget == COLOR_POPUP_LYRICS);
+                boolean supportsAlpha = (openColorPopupTarget == COLOR_POPUP_LYRICS || openColorPopupTarget == COLOR_POPUP_KUUDRA_LAVA || openColorPopupTarget == COLOR_POPUP_REND_BONE_SPOT);
                 if (!handleColorWheelClick(popX + 10, popY + 26, COLOR_POPUP_W - 20, mx, my, supportsAlpha)) {
                     hexInputFocused = false;
                 }
@@ -2193,9 +2520,9 @@ public class WishConfigScreen extends Screen {
                 }
             } else if (activeSubMenuCategory == 2) {
                 int catY = sidebarStartY + categorySpacing;
-                String[] featLabels = {"Command", "Dungeon", "Slayer", "Mining", "Visual"};
-                int[] featTabs = {0, 2, 3, 6, 7};
-                int[] optYs = {catY - 36, catY - 18, catY, catY + 18, catY + 36};
+                String[] featLabels = {"Command", "Dungeon", "Slayer", "Mining", "Kuudra", "Visual"};
+                int[] featTabs = {0, 2, 3, 6, 9, 7};
+                int[] optYs = {catY - 45, catY - 27, catY - 9, catY + 9, catY + 27, catY + 45};
                 for (int k = 0; k < featLabels.length; k++) {
                     int fTab = featTabs[k];
                     int y = optYs[k];
@@ -2411,20 +2738,68 @@ public class WishConfigScreen extends Screen {
                         songSettingsOpen = !songSettingsOpen;
                         return true;
                     } else if (mx >= tx && mx < tx + btnW && my >= ty && my < ty + btnH) {
-                        if (i == 0) {
-                            ModConfig.INSTANCE.enableSong = !ModConfig.INSTANCE.enableSong;
-                        } else if (i == 1) {
-                            ModConfig.INSTANCE.enableCalcata = !ModConfig.INSTANCE.enableCalcata;
-                        } else if (i == 2) {
-                            ModConfig.INSTANCE.enableCalca50 = !ModConfig.INSTANCE.enableCalca50;
-                        } else if (i == 3) {
-                            ModConfig.INSTANCE.enableCalm = !ModConfig.INSTANCE.enableCalm;
+                        switch (i) {
+                            case 0 -> ModConfig.INSTANCE.enableSong = !ModConfig.INSTANCE.enableSong;
+                            case 1 -> ModConfig.INSTANCE.enableCalcata = !ModConfig.INSTANCE.enableCalcata;
+                            case 2 -> ModConfig.INSTANCE.enableCalca50 = !ModConfig.INSTANCE.enableCalca50;
+                            case 3 -> ModConfig.INSTANCE.enableCalm = !ModConfig.INSTANCE.enableCalm;
+                            case 4 -> ModConfig.INSTANCE.enableUtilWarp = !ModConfig.INSTANCE.enableUtilWarp;
+                            case 5 -> ModConfig.INSTANCE.enableUtilCoords = !ModConfig.INSTANCE.enableUtilCoords;
+                            case 6 -> ModConfig.INSTANCE.enableUtilAllinvite = !ModConfig.INSTANCE.enableUtilAllinvite;
+                            case 7 -> ModConfig.INSTANCE.enableUtilKick = !ModConfig.INSTANCE.enableUtilKick;
+                            case 8 -> ModConfig.INSTANCE.enableUtilPt = !ModConfig.INSTANCE.enableUtilPt;
+                            case 9 -> ModConfig.INSTANCE.enableUtilReinvite = !ModConfig.INSTANCE.enableUtilReinvite;
+                            case 10 -> ModConfig.INSTANCE.enableUtilPing = !ModConfig.INSTANCE.enableUtilPing;
+                            case 11 -> ModConfig.INSTANCE.enableUtilTps = !ModConfig.INSTANCE.enableUtilTps;
+                            case 12 -> ModConfig.INSTANCE.enableUtilFps = !ModConfig.INSTANCE.enableUtilFps;
+                            case 13 -> ModConfig.INSTANCE.enableUtilDt = !ModConfig.INSTANCE.enableUtilDt;
+                            case 14 -> ModConfig.INSTANCE.enableUtilInvite = !ModConfig.INSTANCE.enableUtilInvite;
+                            case 15 -> ModConfig.INSTANCE.enableUtilQueue = !ModConfig.INSTANCE.enableUtilQueue;
+                            case 16 -> ModConfig.INSTANCE.enableUtilTime = !ModConfig.INSTANCE.enableUtilTime;
+                            case 17 -> ModConfig.INSTANCE.enableUtilDemote = !ModConfig.INSTANCE.enableUtilDemote;
+                            case 18 -> ModConfig.INSTANCE.enableUtilPromote = !ModConfig.INSTANCE.enableUtilPromote;
+                            case 19 -> ModConfig.INSTANCE.enableUtilKickOffline = !ModConfig.INSTANCE.enableUtilKickOffline;
+                            default -> {}
                         }
                         ModConfig.INSTANCE.save();
                         return true;
                     }
                 }
                 cy += ((UTILITY_COMMAND_COUNT + 1) / 2) * (btnH + 3) + 4;
+            }
+
+            if (isHeaderDotClicked(mx, my, cx, cy, cw)) {
+                ModConfig.INSTANCE.enableAutoRequeue = !ModConfig.INSTANCE.enableAutoRequeue;
+                ModConfig.INSTANCE.save();
+                return true;
+            } else if (mx >= cx && mx < cx + cw && my >= cy && my < cy + hH) {
+                autoRequeueSectionOpen = !autoRequeueSectionOpen;
+                return true;
+            }
+            cy += hH + 4;
+
+            if (autoRequeueSectionOpen) {
+                if (mx >= cx + 10 && mx < cx + cw && my >= cy && my < cy + 26) {
+                    draggingSlider = 25;
+                    applyVisualSliderValue(25, mx, cx, cw);
+                    ModConfig.INSTANCE.save();
+                    return true;
+                }
+                cy += 30;
+
+                if (isToggleBtnClicked(mx, my, cx + 10, cy, cw - 10)) {
+                    ModConfig.INSTANCE.enableAutoRequeueCancelOnDt = !ModConfig.INSTANCE.enableAutoRequeueCancelOnDt;
+                    ModConfig.INSTANCE.save();
+                    return true;
+                }
+                cy += ROW_H + 4;
+
+                if (isToggleBtnClicked(mx, my, cx + 10, cy, cw - 10)) {
+                    ModConfig.INSTANCE.enableAutoRequeueCancelOnLeave = !ModConfig.INSTANCE.enableAutoRequeueCancelOnLeave;
+                    ModConfig.INSTANCE.save();
+                    return true;
+                }
+                cy += ROW_H + 4;
             }
             return false;
         } else if (activeTab == 1) {
@@ -2582,6 +2957,8 @@ public class WishConfigScreen extends Screen {
 
             if (isHeaderDotClicked(mx, my, cx, cy, cw)) {
                 GhostBlockManager.isGhostBlocksEnabled = !GhostBlockManager.isGhostBlocksEnabled;
+                ModConfig.INSTANCE.enableCustomBlocksF7M7 = GhostBlockManager.isGhostBlocksEnabled;
+                ModConfig.INSTANCE.save();
                 if (Minecraft.getInstance().levelExtractor != null) Minecraft.getInstance().levelExtractor.allChanged();
                 return true;
             } else if (mx >= cx && mx < cx + cw && my >= cy && my < cy + hH) {
@@ -2592,7 +2969,17 @@ public class WishConfigScreen extends Screen {
 
             if (dungeonCustomBlocksOpen) {
                 if (isToggleBtnClicked(mx, my, cx + 10, cy, cw - 10)) {
+                    GhostBlockManager.isPlatformGhostBlocksEnabled = !GhostBlockManager.isPlatformGhostBlocksEnabled;
+                    ModConfig.INSTANCE.enablePlatformBlocksF7M7 = GhostBlockManager.isPlatformGhostBlocksEnabled;
+                    ModConfig.INSTANCE.save();
+                    if (Minecraft.getInstance().levelExtractor != null) Minecraft.getInstance().levelExtractor.allChanged();
+                    return true;
+                } cy += ROW_H + 4;
+
+                if (isToggleBtnClicked(mx, my, cx + 10, cy, cw - 10)) {
                     GhostBlockManager.isGlassGhostBlocksEnabled = !GhostBlockManager.isGlassGhostBlocksEnabled;
+                    ModConfig.INSTANCE.enableGlassBlocksF7M7 = GhostBlockManager.isGlassGhostBlocksEnabled;
+                    ModConfig.INSTANCE.save();
                     if (Minecraft.getInstance().levelExtractor != null) Minecraft.getInstance().levelExtractor.allChanged();
                     return true;
                 } cy += ROW_H + 4;
@@ -2707,13 +3094,6 @@ public class WishConfigScreen extends Screen {
                 }
                 cy += ROW_H + 4;
 
-                if (isToggleBtnClicked(mx, my, cx + 10, cy, cw - 10)) {
-                    ModConfig.INSTANCE.automatonSackMode = !ModConfig.INSTANCE.automatonSackMode;
-                    ModConfig.INSTANCE.save();
-                    return true;
-                }
-                cy += ROW_H + 4;
-
                 if (mx >= cx + 10 && mx < cx + cw && my >= cy && my < cy + 26) {
                     draggingSlider = 10;
                     float newPct = (float)(mx - (cx + 10 + 8)) / (cw - 10 - 16);
@@ -2735,7 +3115,6 @@ public class WishConfigScreen extends Screen {
                     return true;
                 }
                 cy += ROW_H + 4;
-                cy += 80 + 6;
             }
 
             if (isHeaderDotClicked(mx, my, cx, cy, cw)) {
@@ -3015,6 +3394,193 @@ public class WishConfigScreen extends Screen {
                 }
                 cy += wordReplacerSection.getContentHeight(hH, ROW_H) - (hH + 4) - (ROW_H + 4) * 2;
             }
+        } else if (activeTab == 9) {
+            int clipTop = py + 40;
+            int clipBottom = py + WIN_H - 10;
+            if (my < clipTop || my > clipBottom || mx < cx || mx > cx + cw) {
+                return false;
+            }
+            cy -= kuudraScrollY;
+
+            int hH = 22;
+            if (isHeaderDotClicked(mx, my, cx, cy, cw)) {
+                ModConfig.INSTANCE.enableKuudraTranslucentLava = !ModConfig.INSTANCE.enableKuudraTranslucentLava;
+                KuudraManager.syncFromConfig(true);
+                ModConfig.INSTANCE.save();
+                return true;
+            } else if (mx >= cx && mx < cx + cw && my >= cy && my < cy + hH) {
+                kuudraLavaSectionOpen = !kuudraLavaSectionOpen;
+                hexInputFocused = false;
+                return true;
+            }
+            cy += hH + 4;
+
+            if (kuudraLavaSectionOpen) {
+                if (mx >= cx + 10 && mx < cx + cw && my >= cy && my < cy + ROW_H) {
+                    openOrToggleColorPopup(prevColorPopup, COLOR_POPUP_KUUDRA_LAVA);
+                    return true;
+                }
+                cy += ROW_H + 4;
+            }
+
+            if (isHeaderDotClicked(mx, my, cx, cy, cw)) {
+                ModConfig.INSTANCE.enableKuudraLagTracker = !ModConfig.INSTANCE.enableKuudraLagTracker;
+                if (!ModConfig.INSTANCE.enableKuudraLagTracker) {
+                    com.wish.client.features.KuudraLagTracker.reset();
+                }
+                ModConfig.INSTANCE.save();
+                return true;
+            } else if (mx >= cx && mx < cx + cw && my >= cy && my < cy + hH) {
+                kuudraLagSectionOpen = !kuudraLagSectionOpen;
+                hexInputFocused = false;
+                return true;
+            }
+            cy += hH + 4;
+
+            if (kuudraLagSectionOpen) {
+                if (isToggleBtnClicked(mx, my, cx + 10, cy, cw - 10)) {
+                    ModConfig.INSTANCE.sendKuudraLagTimeLost = !ModConfig.INSTANCE.sendKuudraLagTimeLost;
+                    ModConfig.INSTANCE.save();
+                    return true;
+                }
+                cy += ROW_H + 4;
+            }
+
+            if (isHeaderDotClicked(mx, my, cx, cy, cw)) {
+                ModConfig.INSTANCE.enableKuudraRadar = !ModConfig.INSTANCE.enableKuudraRadar;
+                if (!ModConfig.INSTANCE.enableKuudraRadar) {
+                    com.wish.client.features.KuudraRadarManager.reset();
+                }
+                ModConfig.INSTANCE.save();
+                return true;
+            } else if (mx >= cx && mx < cx + cw && my >= cy && my < cy + hH) {
+                kuudraRadarSectionOpen = !kuudraRadarSectionOpen;
+                hexInputFocused = false;
+                return true;
+            }
+            cy += hH + 4;
+
+            if (kuudraRadarSectionOpen) {
+                if (isToggleBtnClicked(mx, my, cx + 10, cy, cw - 10)) {
+                    ModConfig.INSTANCE.kuudraRadarVanillaMarker = !ModConfig.INSTANCE.kuudraRadarVanillaMarker;
+                    if (ModConfig.INSTANCE.kuudraRadarVanillaMarker) {
+                        ModConfig.INSTANCE.kuudraRadarAnimateHeads = false;
+                    }
+                    ModConfig.INSTANCE.save();
+                    return true;
+                }
+                cy += ROW_H + 4;
+
+                if (isToggleBtnClicked(mx, my, cx + 10, cy, cw - 10)) {
+                    ModConfig.INSTANCE.kuudraRadarAnimateHeads = !ModConfig.INSTANCE.kuudraRadarAnimateHeads;
+                    if (ModConfig.INSTANCE.kuudraRadarAnimateHeads) {
+                        ModConfig.INSTANCE.kuudraRadarVanillaMarker = false;
+                    }
+                    ModConfig.INSTANCE.save();
+                    return true;
+                }
+                cy += ROW_H + 4;
+
+                if (isToggleBtnClicked(mx, my, cx + 10, cy, cw - 10)) {
+                    ModConfig.INSTANCE.kuudraRadarShowNames = !ModConfig.INSTANCE.kuudraRadarShowNames;
+                    ModConfig.INSTANCE.save();
+                    return true;
+                }
+                cy += ROW_H + 4;
+            }
+
+            if (isHeaderDotClicked(mx, my, cx, cy, cw)) {
+                ModConfig.INSTANCE.enableRendDebugger = !ModConfig.INSTANCE.enableRendDebugger;
+                if (!ModConfig.INSTANCE.enableRendDebugger) {
+                    com.wish.client.features.rend.RendDebugger.reset();
+                }
+                ModConfig.INSTANCE.save();
+                return true;
+            } else if (mx >= cx && mx < cx + cw && my >= cy && my < cy + hH) {
+                kuudraRendSectionOpen = !kuudraRendSectionOpen;
+                hexInputFocused = false;
+                return true;
+            }
+            cy += hH + 4;
+
+            if (kuudraRendSectionOpen) {
+                if (isToggleBtnClicked(mx, my, cx + 10, cy, cw - 10)) {
+                    ModConfig.INSTANCE.rendOnlyInKuudra = !ModConfig.INSTANCE.rendOnlyInKuudra;
+                    ModConfig.INSTANCE.save();
+                    return true;
+                }
+                cy += ROW_H + 4;
+
+                if (isToggleBtnClicked(mx, my, cx + 10, cy, cw - 10)) {
+                    boolean next = !ModConfig.INSTANCE.enableRendDebugHud;
+                    ModConfig.INSTANCE.enableRendDebugHud = next;
+                    ModConfig.INSTANCE.rendShowSetupBuffs = next;
+                    ModConfig.INSTANCE.rendShowImproveTips = next;
+                    ModConfig.INSTANCE.save();
+                    return true;
+                }
+                cy += ROW_H + 4;
+
+                if (isHeaderDotClicked(mx, my, cx, cy, cw)) {
+                    ModConfig.INSTANCE.rendPullCue = !ModConfig.INSTANCE.rendPullCue;
+                    ModConfig.INSTANCE.save();
+                    return true;
+                } else if (mx >= cx + 10 && mx < cx + cw && my >= cy && my < cy + hH) {
+                    kuudraPullTimerOpen = !kuudraPullTimerOpen;
+                    pullTextInputFocused = false;
+                    return true;
+                }
+                cy += hH + 4;
+
+                if (kuudraPullTimerOpen) {
+                    if (mx >= cx + 20 && mx < cx + cw && my >= cy && my < cy + ROW_H) {
+                        pullTextInputFocused = true;
+                        spoofInputFocused = false;
+                        hexInputFocused = false;
+                        return true;
+                    }
+                    cy += ROW_H + 4;
+
+                    if (mx >= cx + 20 && mx < cx + cw && my >= cy && my < cy + 26) {
+                        draggingSlider = 23;
+                        applyVisualSliderValue(23, mx, cx, cw);
+                        ModConfig.INSTANCE.save();
+                        return true;
+                    }
+                    cy += 30;
+                }
+
+                if (isHeaderDotClicked(mx, my, cx, cy, cw)) {
+                    ModConfig.INSTANCE.enableRendBoneAimSpot = !ModConfig.INSTANCE.enableRendBoneAimSpot;
+                    ModConfig.INSTANCE.save();
+                    return true;
+                } else if (mx >= cx + 10 && mx < cx + cw && my >= cy && my < cy + hH) {
+                    kuudraBoneSpotOpen = !kuudraBoneSpotOpen;
+                    hexInputFocused = false;
+                    return true;
+                }
+                cy += hH + 4;
+
+                if (kuudraBoneSpotOpen) {
+                    int spotSwatchX = computeColorSwatchX(cx + 20, cw - 20, false);
+                    int spotSwatchY = cy + (ROW_H - SWATCH_H) / 2;
+                    if (mx >= spotSwatchX && mx < spotSwatchX + SWATCH_W && my >= spotSwatchY && my < spotSwatchY + SWATCH_H) {
+                        int prevSpotColorPopup = openColorPopupTarget;
+                        closeColorPopup(true);
+                        openOrToggleColorPopup(prevSpotColorPopup, COLOR_POPUP_REND_BONE_SPOT);
+                        return true;
+                    }
+                    cy += ROW_H + 4;
+
+                    if (mx >= cx + 20 && mx < cx + cw && my >= cy && my < cy + 26) {
+                        draggingSlider = 24;
+                        applyVisualSliderValue(24, mx, cx, cw);
+                        ModConfig.INSTANCE.save();
+                        return true;
+                    }
+                    cy += 30;
+                }
+            }
         } else if (activeTab == 4) {
             int clipTop = py + 40;
             int clipBottom = py + WIN_H - 10;
@@ -3083,7 +3649,7 @@ public class WishConfigScreen extends Screen {
     }
 
     private int getCosmeticClipTop(int py) {
-        return Math.max(py + 24, this.height / 2 - 58);
+        return Math.max(24, this.height / 2 - 85);
     }
 
     private int getCosmeticClipBottom(int py, int winH) {
@@ -3094,6 +3660,9 @@ public class WishConfigScreen extends Screen {
     public boolean mouseReleased(MouseButtonEvent event) {
         if (draggingSlider != -1) {
             draggingSlider = -1;
+            if (openColorPopupTarget == COLOR_POPUP_KUUDRA_LAVA) {
+                KuudraManager.syncFromConfig(true);
+            }
             ModConfig.INSTANCE.save();
         }
         return super.mouseReleased(event);
@@ -3103,6 +3672,14 @@ public class WishConfigScreen extends Screen {
     public boolean charTyped(net.minecraft.client.input.CharacterEvent event) {
         char chr = (char) event.codepoint();
         if (activeTab == 7 && wordReplacerSection.handleCharTyped(chr)) {
+            return true;
+        }
+        if (pullTextInputFocused && chr >= 32 && chr != 127 && !Character.isISOControl(chr)) {
+            if (ModConfig.INSTANCE.rendPullCueText == null) ModConfig.INSTANCE.rendPullCueText = "";
+            if (ModConfig.INSTANCE.rendPullCueText.length() < 24) {
+                ModConfig.INSTANCE.rendPullCueText = ModConfig.INSTANCE.rendPullCueText + chr;
+            }
+            ModConfig.INSTANCE.save();
             return true;
         }
         if (spoofInputFocused && chr >= 32 && chr != 127 && !Character.isISOControl(chr)) {
@@ -3124,6 +3701,9 @@ public class WishConfigScreen extends Screen {
             }
             setHexForColorTarget(colorTarget, cur);
             updateHSBFromConfig();
+            if (colorTarget == COLOR_POPUP_KUUDRA_LAVA && cur.length() == 7) {
+                KuudraManager.syncFromConfig(true);
+            }
             ModConfig.INSTANCE.save();
             return true;
         }
@@ -3162,8 +3742,12 @@ public class WishConfigScreen extends Screen {
                     if (!clean.startsWith("#")) clean = "#" + clean;
                     clean = NON_HEX_PATTERN.matcher(clean).replaceAll("");
                     if (clean.length() > 7) clean = clean.substring(0, 7);
-                    setHexForColorTarget(getActiveColorTarget(), clean);
+                    int pasteTarget = getActiveColorTarget();
+                    setHexForColorTarget(pasteTarget, clean);
                     updateHSBFromConfig();
+                    if (pasteTarget == COLOR_POPUP_KUUDRA_LAVA && clean.length() == 7) {
+                        KuudraManager.syncFromConfig(true);
+                    }
                 }
                 ModConfig.INSTANCE.save();
                 return true;
@@ -3197,6 +3781,11 @@ public class WishConfigScreen extends Screen {
             }
         }
         if (key == InputConstants.KEY_BACKSPACE) {
+            if (pullTextInputFocused && ModConfig.INSTANCE.rendPullCueText != null && !ModConfig.INSTANCE.rendPullCueText.isEmpty()) {
+                ModConfig.INSTANCE.rendPullCueText = ModConfig.INSTANCE.rendPullCueText.substring(0, ModConfig.INSTANCE.rendPullCueText.length() - 1);
+                ModConfig.INSTANCE.save();
+                return true;
+            }
             if (spoofInputFocused && ModConfig.INSTANCE.spoofedName != null && !ModConfig.INSTANCE.spoofedName.isEmpty()) {
                 int pos = Math.max(0, Math.min(spoofCursor, ModConfig.INSTANCE.spoofedName.length()));
                 if (pos > 0) {
@@ -3231,8 +3820,8 @@ public class WishConfigScreen extends Screen {
                 closeColorPopup(true);
                 return true;
             }
-            if (spoofInputFocused || hexInputFocused || providerDropdownOpen || cosmeticDropdownOpen || activeVisualDropdown != 0) {
-                spoofInputFocused = hexInputFocused = false;
+            if (spoofInputFocused || hexInputFocused || pullTextInputFocused || providerDropdownOpen || cosmeticDropdownOpen || activeVisualDropdown != 0) {
+                spoofInputFocused = hexInputFocused = pullTextInputFocused = false;
                 providerDropdownOpen = false;
                 cosmeticDropdownOpen = false;
                 activeVisualDropdown = 0;
@@ -3316,6 +3905,8 @@ public class WishConfigScreen extends Screen {
                     if (funCommandsOpen) totalContentH += ((14 + 1) / 2) * (16 + 3) + 4;
                     totalContentH += hH + 4;
                     if (utilityCommandsOpen) totalContentH += ((UTILITY_COMMAND_COUNT + 1) / 2) * (16 + 3) + 4;
+                    totalContentH += hH + 4;
+                    if (autoRequeueSectionOpen) totalContentH += 30 + (ROW_H + 4) * 2;
 
                     int maxScroll = Math.max(0, totalContentH - clipHeight);
                     commandsScrollY = Math.max(0, Math.min(maxScroll, commandsScrollY - (int)(scrollY * 18)));
@@ -3349,8 +3940,7 @@ public class WishConfigScreen extends Screen {
                     return true;
                 } else if (activeTab == 6) {
                     int hH = 22;
-                    int noteH = 80;
-                    int totalContentH = getMiningContentHeight(hH, noteH);
+                    int totalContentH = getMiningContentHeight(hH);
                     int maxScroll = Math.max(0, totalContentH - clipHeight);
                     miningScrollY = Math.max(0, Math.min(maxScroll, miningScrollY - (int)(scrollY * 18)));
                     openColorPopupTarget = COLOR_POPUP_NONE;
@@ -3362,6 +3952,30 @@ public class WishConfigScreen extends Screen {
                     closeColorPopup(true);
                     int maxScroll = Math.max(0, totalContentH - clipHeight);
                     visualScrollY = Math.max(0, Math.min(maxScroll, visualScrollY - (int)(scrollY * 18)));
+                    return true;
+                } else if (activeTab == 9) {
+                    int totalContentH = (22 + 4) * 4;
+                    if (kuudraLavaSectionOpen) {
+                        totalContentH += (ROW_H + 4);
+                    }
+                    if (kuudraLagSectionOpen) {
+                        totalContentH += (ROW_H + 4);
+                    }
+                    if (kuudraRadarSectionOpen) {
+                        totalContentH += (ROW_H + 4) * 3;
+                    }
+                    if (kuudraRendSectionOpen) {
+                        totalContentH += (ROW_H + 4) * 2 + (22 + 4) * 2;
+                        if (kuudraPullTimerOpen) {
+                            totalContentH += (ROW_H + 4) + 30;
+                        }
+                        if (kuudraBoneSpotOpen) {
+                            totalContentH += (ROW_H + 4) + 30;
+                        }
+                    }
+                    int maxScroll = Math.max(0, totalContentH - clipHeight);
+                    kuudraScrollY = Math.max(0, Math.min(maxScroll, kuudraScrollY - (int)(scrollY * 18)));
+                    openColorPopupTarget = COLOR_POPUP_NONE;
                     return true;
                 }
             }
@@ -3586,15 +4200,13 @@ public class WishConfigScreen extends Screen {
         return totalContentH;
     }
 
-    private int getMiningContentHeight(int hH, int noteH) {
+    private int getMiningContentHeight(int hH) {
         int totalContentH = hH + 4;
         if (miningAutomatonOpen) {
             totalContentH += (ROW_H + 4);
             totalContentH += (ROW_H + 4);
-            totalContentH += (ROW_H + 4);
             totalContentH += 26 + 4;
             totalContentH += ROW_H + 4;
-            totalContentH += noteH + 6;
         }
         totalContentH += hH + 4;
         if (miningMineshaftOpen) {

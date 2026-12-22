@@ -38,7 +38,7 @@ public final class CustomPlayerManager {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("Wish-CustomPlayers");
 
-    private static final String REMOTE_URL = "https://raw.githubusercontent.com/Sorakkaa/Wish/main/custom_players.json";
+    private static final String REMOTE_URL = "https://raw.githubusercontent.com/Sorakkaa/Wish/main/badges.json";
     private static final String MOJANG_PROFILE_URL = "https://sessionserver.mojang.com/session/minecraft/profile/";
     private static final long REFRESH_INTERVAL_MS = 5 * 60 * 1000L;
     private static final long JOIN_COOLDOWN_MS = 60 * 1000L;
@@ -259,13 +259,13 @@ public final class CustomPlayerManager {
     }
 
     private static void loadEmbeddedFallback() {
-        try (InputStream is = CustomPlayerManager.class.getResourceAsStream("/assets/wish/custom_players.json")) {
+        try (InputStream is = CustomPlayerManager.class.getResourceAsStream("/assets/wish/badges.json")) {
             if (is != null) {
                 String json = new String(is.readAllBytes(), StandardCharsets.UTF_8);
                 parseAndApply(json, false);
             }
         } catch (Exception e) {
-            LOGGER.warn("[Wish] Failed to load embedded custom_players.json fallback", e);
+            LOGGER.warn("[Wish] Failed to load embedded badges.json fallback", e);
         }
     }
 
@@ -276,20 +276,20 @@ public final class CustomPlayerManager {
         try {
             Path gameDir = FabricLoader.getInstance().getGameDir();
             Path[] candidates = new Path[]{
-                    gameDir.resolve("../custom_players.json").normalize(),
-                    gameDir.resolve("custom_players.json").normalize()
+                    gameDir.resolve("../badges.json").normalize(),
+                    gameDir.resolve("badges.json").normalize()
             };
             for (Path candidate : candidates) {
                 if (Files.isRegularFile(candidate)) {
                     String json = Files.readString(candidate, StandardCharsets.UTF_8);
                     if (parseAndApply(json, true)) {
-                        LOGGER.debug("[Wish] Loaded custom_players.json from local dev workspace: {}", candidate);
+                        LOGGER.debug("[Wish] Loaded badges.json from local dev workspace: {}", candidate);
                         return true;
                     }
                 }
             }
         } catch (Exception e) {
-            LOGGER.debug("[Wish] Could not read dev custom_players.json", e);
+            LOGGER.debug("[Wish] Could not read dev badges.json", e);
         }
         return false;
     }
@@ -321,7 +321,7 @@ public final class CustomPlayerManager {
                 loadDevFileIfPresent();
                 resolveMissingMojangNamesAsync();
             } catch (Exception e) {
-                LOGGER.debug("[Wish] Could not fetch remote custom_players.json: {}", e.getMessage());
+                LOGGER.debug("[Wish] Could not fetch remote badges.json: {}", e.getMessage());
                 loadDevFileIfPresent();
                 resolveMissingMojangNamesAsync();
             } finally {
@@ -356,7 +356,7 @@ public final class CustomPlayerManager {
             }
             return parsed;
         } catch (Exception e) {
-            LOGGER.warn("[Wish] Failed to parse custom_players.json", e);
+            LOGGER.warn("[Wish] Failed to parse badges.json", e);
             return null;
         }
     }
@@ -731,6 +731,61 @@ public final class CustomPlayerManager {
     public static CustomPlayerData getPlayerByResolvedName(String name) {
         if (name == null || name.isEmpty()) return null;
         return resolvedByNameLower.get(name.toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * Returns true if the given entity is a player with an active Wish badge.
+     */
+    public static boolean hasBadgeGlow(net.minecraft.world.entity.Entity entity) {
+        if (!(entity instanceof net.minecraft.world.entity.player.Player player)) {
+            return false;
+        }
+        CustomPlayerData data = getPlayer(player.getUUID(), player.getScoreboardName());
+        return data != null && data.badge();
+    }
+
+    /**
+     * Resolves the RGB glow color (Color 1) for a badged player, or -1 if the entity has no badge.
+     */
+    public static int getBadgeGlowColorRgb(net.minecraft.world.entity.Entity entity) {
+        if (!(entity instanceof net.minecraft.world.entity.player.Player player)) {
+            return -1;
+        }
+        CustomPlayerData data = getPlayer(player.getUUID(), player.getScoreboardName());
+        if (data == null || !data.badge()) {
+            return -1;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && player == mc.player) {
+            int localRgb = ColorUtils.parseHexRgb(com.wish.client.config.ModConfig.INSTANCE.customHexColor, -1);
+            if (localRgb >= 0) {
+                return localRgb & 0xFFFFFF;
+            }
+        }
+        return extractColor1Rgb(data.color(), 0xFFFFFF);
+    }
+
+    /**
+     * Extracts the primary RGB color (Color 1) from a Wish color spec such as
+     * {@code "WAVE:#FFC6F9:#7B0000"}, {@code "GRADIENT:#FF009F:#FF009F"}, {@code "#00F9FF"}, or {@code "RAINBOW"}.
+     */
+    public static int extractColor1Rgb(String colorSpec, int fallbackRgb) {
+        if (colorSpec == null || colorSpec.isEmpty()) {
+            return fallbackRgb & 0xFFFFFF;
+        }
+        int hashIdx = colorSpec.indexOf('#');
+        if (hashIdx >= 0 && hashIdx + 7 <= colorSpec.length()) {
+            try {
+                return Integer.parseInt(colorSpec, hashIdx + 1, hashIdx + 7, 16) & 0xFFFFFF;
+            } catch (NumberFormatException ignored) {
+                // Fall through to RAINBOW / fallback check
+            }
+        }
+        if (colorSpec.regionMatches(true, 0, "RAINBOW", 0, 7)) {
+            float hue = (System.currentTimeMillis() % 4000L) / 4000.0f;
+            return ColorUtils.hsbToRgb(hue, 0.85f, 1.0f) & 0xFFFFFF;
+        }
+        return fallbackRgb & 0xFFFFFF;
     }
 
     public static boolean observePlayer(UUID uuid, String currentName) {

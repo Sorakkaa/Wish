@@ -13,6 +13,7 @@ public class SkyblockDetector {
     public static boolean isInSkyblock = false;
     public static boolean isInDungeon = false;
     public static boolean isInF7OrM7 = false;
+    public static volatile boolean isInKuudra = false;
     public static boolean isInCrystalHollows = false;
     public static boolean isInCrystalNucleus = false;
     public static boolean isInPrecursorCity = false;
@@ -33,6 +34,7 @@ public class SkyblockDetector {
         isInSkyblock = false;
         isInDungeon = false;
         isInF7OrM7 = false;
+        isInKuudra = false;
         isInCrystalHollows = false;
         isInCrystalNucleus = false;
         isInPrecursorCity = false;
@@ -67,6 +69,7 @@ public class SkyblockDetector {
         boolean newSkyblock = false;
         boolean newDungeon = false;
         boolean newF7M7 = false;
+        boolean newKuudra = false;
         boolean newCrystalHollows = false;
         boolean newCrystalNucleus = false;
         boolean newPrecursorCity = false;
@@ -148,6 +151,11 @@ public class SkyblockDetector {
                                 newDungeon = true;
                             }
 
+                            if (KuudraManager.isKuudraScoreboardLine(lower)) {
+                                newKuudra = true;
+                                KuudraLagTracker.onScoreboardPhaseLine(lower);
+                            }
+
                             if (lower.contains("(f7)") || lower.contains("(m7)") ||
                                 lower.contains("floor vii") ||
                                 lower.contains("floor 7") ||
@@ -159,15 +167,20 @@ public class SkyblockDetector {
 
                         com.wish.client.features.DungeonLagTracker.onScoreboardParsed(foundDungeonTimer);
 
-                        if (!newIsland && newSkyblock && mc.player != null && mc.player.connection != null) {
+                        if ((!newIsland || !newKuudra) && newSkyblock && mc.player != null && mc.player.connection != null) {
                             try {
                                 for (net.minecraft.client.multiplayer.PlayerInfo info : mc.player.connection.getOnlinePlayers()) {
                                     if (info != null && info.getTabListDisplayName() != null) {
                                         String tabText = stripColorCodes(info.getTabListDisplayName().getString()).toLowerCase();
-                                        if (tabText.contains("private island") || tabText.contains("your island")
+                                        if (!newIsland && (tabText.contains("private island") || tabText.contains("your island")
                                                 || tabText.contains("votre île") || tabText.contains("île privée")
-                                                || ((tabText.contains("area:") || tabText.contains("zone:")) && tabText.contains("island"))) {
+                                                || ((tabText.contains("area:") || tabText.contains("zone:")) && tabText.contains("island")))) {
                                             newIsland = true;
+                                        }
+                                        if (!newKuudra && KuudraManager.isKuudraTabLine(tabText)) {
+                                            newKuudra = true;
+                                        }
+                                        if (newIsland && newKuudra) {
                                             break;
                                         }
                                     }
@@ -192,7 +205,7 @@ public class SkyblockDetector {
             newPrecursorZone = false;
         }
 
-        if (newDungeon || newCrystalHollows) {
+        if (newDungeon || newCrystalHollows || newKuudra) {
             newIsland = false;
         }
 
@@ -207,12 +220,23 @@ public class SkyblockDetector {
         if (!newDungeon) {
             com.wish.client.features.DungeonLagTracker.forceEndRun();
         }
+        if (!newKuudra) {
+            KuudraLagTracker.reset();
+        }
 
+        boolean needsChunkReload = false;
         if (newF7M7 != isInF7OrM7) {
             isInF7OrM7 = newF7M7;
-            if (mc.levelExtractor != null) {
-                mc.levelExtractor.allChanged();
+            needsChunkReload = true;
+        }
+        if (newKuudra != isInKuudra) {
+            isInKuudra = newKuudra;
+            if (KuudraManager.shouldReloadOnZoneChange()) {
+                needsChunkReload = true;
             }
+        }
+        if (needsChunkReload && mc.levelExtractor != null) {
+            mc.levelExtractor.allChanged();
         }
     }
 }

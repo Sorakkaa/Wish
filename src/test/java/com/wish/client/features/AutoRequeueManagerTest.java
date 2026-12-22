@@ -1,0 +1,52 @@
+package com.wish.client.features;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class AutoRequeueManagerTest {
+
+    @Test
+    void isRunEndTriggerMatchesDungeonAndKuudra() {
+        assertTrue(AutoRequeueManager.isRunEndTrigger("> EXTRA STATS <"));
+        assertTrue(AutoRequeueManager.isRunEndTrigger("KUUDRA DOWN!"));
+        assertTrue(AutoRequeueManager.isRunEndTrigger("KUUDRA DEFEATED!"));
+        assertFalse(AutoRequeueManager.isRunEndTrigger("Party > Alex: gg"));
+    }
+
+    @Test
+    void isPartyDowntimeMessageMatchesOnlyPartyChatKeywords() {
+        assertTrue(AutoRequeueManager.isPartyDowntimeMessage("Party > [MVP+] Alex: !dt"));
+        assertTrue(AutoRequeueManager.isPartyDowntimeMessage("Party > Bob: !dt bio"));
+        assertTrue(AutoRequeueManager.isPartyDowntimeMessage("P > Steve: !dt!"));
+
+        assertFalse(AutoRequeueManager.isPartyDowntimeMessage("Party > [MVP+] Alex: dt"));
+        assertFalse(AutoRequeueManager.isPartyDowntimeMessage("Party > Bob: need downtime please"));
+        assertFalse(AutoRequeueManager.isPartyDowntimeMessage("Guild > Alex: !dt"));
+        assertFalse(AutoRequeueManager.isPartyDowntimeMessage("Alex: !dt"));
+        assertFalse(AutoRequeueManager.isPartyDowntimeMessage("Party > Alex: edit the width"));
+    }
+
+    @Test
+    void isPartyLeaveOrDisbandLineMatchesLeaveKickDisconnectDisband() {
+        assertTrue(AutoRequeueManager.isPartyLeaveOrDisbandLine("Alex has left the party."));
+        assertTrue(AutoRequeueManager.isPartyLeaveOrDisbandLine("Bob has been removed from the party."));
+        assertTrue(AutoRequeueManager.isPartyLeaveOrDisbandLine("Steve was kicked from the party."));
+        assertTrue(AutoRequeueManager.isPartyLeaveOrDisbandLine("Alex has disconnected, they have 5 minutes to rejoin."));
+        assertTrue(AutoRequeueManager.isPartyLeaveOrDisbandLine("The party was disbanded because all invites expired."));
+        assertTrue(AutoRequeueManager.isPartyLeaveOrDisbandLine("You left the party."));
+        assertTrue(AutoRequeueManager.isPartyLeaveOrDisbandLine("You have been kicked from the party."));
+        assertTrue(AutoRequeueManager.isPartyLeaveOrDisbandLine("The party leader, Alex has disconnected."));
+        assertFalse(AutoRequeueManager.isPartyLeaveOrDisbandLine("Party > Alex: ready"));
+    }
+
+    @Test
+    void clampDelaySecondsEnforcesBounds() {
+        assertEquals(AutoRequeueManager.MIN_DELAY_SEC, AutoRequeueManager.clampDelaySeconds(0.1f));
+        assertEquals(AutoRequeueManager.MAX_DELAY_SEC, AutoRequeueManager.clampDelaySeconds(25.0f));
+        assertEquals(AutoRequeueManager.DEFAULT_DELAY_SEC, AutoRequeueManager.clampDelaySeconds(Float.NaN));
+        assertEquals(4.5f, AutoRequeueManager.clampDelaySeconds(4.5f));
+    }
+}

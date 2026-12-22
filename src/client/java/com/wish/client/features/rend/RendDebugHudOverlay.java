@@ -1,0 +1,359 @@
+package com.wish.client.features.rend;
+
+import com.wish.client.config.ModConfig;
+import com.wish.client.features.SkyblockDetector;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.network.chat.Component;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Transparent, text-only, zero-allocation-per-frame HUD overlay for Rend Kuudra T5.
+ * Supports drag & scroll-scale via {@code /wish gui} and a clean step-by-step preview
+ * outside T5 Kuudra runs.
+ */
+public final class RendDebugHudOverlay {
+
+    private static final int LINE_GAP = 2;
+
+    public enum PullCueState {
+        NONE,
+        PROGRESS,
+        PULL_NOW,
+        WRONG_WEAPON
+    }
+
+    private static final Component[] PERCENT_COMPONENTS = buildPercentComponents();
+    private static final Component CUE_WRONG_WEAPON = Component.literal("\u00A7c\u00A7lDUPLEX IN HAND!");
+    private static volatile String cachedPullTextRaw = "";
+    private static volatile Component cachedPullTextComp = Component.literal("\u00A7a\u00A7lPULL NOW!");
+
+    private static Component[] buildPercentComponents() {
+        Component[] arr = new Component[100];
+        for (int i = 0; i < 100; i++) {
+            String color = i < 50 ? "\u00A7c\u00A7l" : (i < 85 ? "\u00A7e\u00A7l" : "\u00A7a\u00A7l");
+            arr[i] = Component.literal(color + i + "%");
+        }
+        return arr;
+    }
+
+    private static Component getCustomPullComponent() {
+        String raw = ModConfig.INSTANCE.rendPullCueText;
+        String clean = (raw == null || raw.trim().isEmpty()) ? "PULL NOW!" : raw.trim();
+        if (!clean.equals(cachedPullTextRaw)) {
+            cachedPullTextRaw = clean;
+            cachedPullTextComp = Component.literal("\u00A7a\u00A7l" + clean);
+        }
+        return cachedPullTextComp;
+    }
+
+    private static final List<Component> PREVIEW_COMPONENTS = List.of(
+            Component.literal("\u00A7d\u00A7lRend Kuudra T5 \u00A78[LEFT] \u00A78| \u00A7a\u00A7l\u2714 Pull OK \u00A77(316.9M)"),
+            Component.literal("\u00A77Buffs: \u00A7aReaper \u00A78/ \u00A7aRag \u00A78/ \u00A7aSOTB \u00A78/ \u00A7aTox \u00A78| \u00A7aT3! \u00A78| \u00A7b[Lvl 200] Golden Dragon"),
+            Component.literal("\u00A77Stats: \u00A7c\u27412,450 \u00A78| \u00A79\u26201,850% \u00A78| \u00A7a\u2AFD0"),
+            Component.literal("\u00A7e\u2192 \u00A7fCam UP (+18\u00B0) & RIGHT (14\u00B0)"),
+            Component.literal("\u00A7e\u2192 \u00A7fMove closer (7.8m -> 3-6m)")
+    );
+
+    public record LiveSnapshot(
+            boolean visible,
+            Component titleLine,
+            Component distLine,
+            Component handFeroLine
+    ) {
+        public static final LiveSnapshot HIDDEN = new LiveSnapshot(
+                false, Component.empty(), Component.empty(), Component.empty()
+        );
+    }
+
+    public record ReportSnapshot(
+            List<Component> lines,
+            long expireAtMs
+    ) {
+        public static final ReportSnapshot EMPTY = new ReportSnapshot(List.of(), 0L);
+
+        public boolean isActive(long nowMs) {
+            return !lines.isEmpty() && nowMs < expireAtMs;
+        }
+    }
+
+    private static volatile LiveSnapshot liveSnapshot = LiveSnapshot.HIDDEN;
+    private static volatile ReportSnapshot reportSnapshot = ReportSnapshot.EMPTY;
+    private static volatile PullCueState pullCueState = PullCueState.NONE;
+    private static volatile int pullCuePercent = 0;
+
+    private RendDebugHudOverlay() {
+    }
+
+    public static void clearSnapshot() {
+        liveSnapshot = LiveSnapshot.HIDDEN;
+        reportSnapshot = ReportSnapshot.EMPTY;
+        pullCueState = PullCueState.NONE;
+        pullCuePercent = 0;
+    }
+
+    public static void clearLiveSnapshot() {
+        liveSnapshot = LiveSnapshot.HIDDEN;
+    }
+
+    public static void setPullCue(PullCueState state) {
+        pullCueState = state != null ? state : PullCueState.NONE;
+    }
+
+    public static void setPullProgress(int percent) {
+        pullCuePercent = Math.max(0, Math.min(99, percent));
+        pullCueState = PullCueState.PROGRESS;
+    }
+
+    public static void showDiagnosticReport(Font font, RendDiagnosticAnalyzer.RendReport report, long durationMs) {
+        if (report == null || report.chatLines().isEmpty()) {
+            reportSnapshot = ReportSnapshot.EMPTY;
+            return;
+        }
+        List<String> rawLines = report.chatLines();
+        List<Component> components = new ArrayList<>(rawLines.size());
+        for (int i = 0; i < rawLines.size(); i++) {
+            components.add(Component.literal(rawLines.get(i)));
+        }
+        reportSnapshot = new ReportSnapshot(
+                Collections.unmodifiableList(components),
+                System.currentTimeMillis() + Math.max(1000L, durationMs)
+        );
+    }
+
+    public static void showStepByStepPreview(long durationMs) {
+        reportSnapshot = new ReportSnapshot(
+                PREVIEW_COMPONENTS,
+                System.currentTimeMillis() + Math.max(1000L, durationMs)
+        );
+    }
+
+    public static int computePreviewWidth(Font font) {
+        if (font == null) {
+            return 210;
+        }
+        int maxW = 0;
+        for (int i = 0; i < PREVIEW_COMPONENTS.size(); i++) {
+            maxW = Math.max(maxW, font.width(PREVIEW_COMPONENTS.get(i)));
+        }
+        return maxW;
+    }
+
+    public static int computePreviewHeight(Font font) {
+        int lineH = font != null ? font.lineHeight : 9;
+        int count = PREVIEW_COMPONENTS.size();
+        return count * lineH + Math.max(0, count - 1) * LINE_GAP;
+    }
+
+    public static int computePullCuePreviewWidth(Font font) {
+        return font != null ? font.width(getCustomPullComponent()) : 64;
+    }
+
+    public static int computePullCuePreviewHeight(Font font) {
+        return font != null ? font.lineHeight : 9;
+    }
+
+    public static int resolvePullCueX(int screenW, int textW, float scale) {
+        int cfgX = ModConfig.INSTANCE.rendPullCueX;
+        if (cfgX < 0) {
+            return Math.round((screenW - textW * scale) * 0.5f);
+        }
+        return cfgX;
+    }
+
+    public static int resolvePullCueY(int screenH) {
+        int cfgY = ModConfig.INSTANCE.rendPullCueY;
+        if (cfgY < 0) {
+            return Math.round(screenH * 0.5f + 22.0f);
+        }
+        return cfgY;
+    }
+
+    public static void renderPullCuePreview(GuiGraphicsExtractor g, Font font, int x, int y, float scale) {
+        if (font == null) {
+            return;
+        }
+        float s = Math.max(0.2f, scale);
+        g.pose().pushMatrix();
+        g.pose().translate(x, y);
+        g.pose().scale(s, s);
+        g.text(font, getCustomPullComponent(), 0, 0, 0xFFFFFFFF);
+        g.pose().popMatrix();
+    }
+
+    public static void renderPreview(GuiGraphicsExtractor g, Font font, int x, int y, float scale) {
+        if (font == null) {
+            return;
+        }
+        float s = Math.max(0.2f, scale);
+        int lineH = font.lineHeight;
+        g.pose().pushMatrix();
+        g.pose().translate(x, y);
+        g.pose().scale(s, s);
+        int drawY = 0;
+        for (int i = 0; i < PREVIEW_COMPONENTS.size(); i++) {
+            g.text(font, PREVIEW_COMPONENTS.get(i), 0, drawY, 0xFFFFFFFF);
+            drawY += lineH + LINE_GAP;
+        }
+        g.pose().popMatrix();
+    }
+
+    public static void updateSnapshot(
+            Font font,
+            KuudraTracker.KuudraState kuudra,
+            KuudraTracker.PositionMetrics pos,
+            double ferocity,
+            SkyBlockItemParser.ParsedItem handItem,
+            boolean recording
+    ) {
+        if (font == null) {
+            liveSnapshot = LiveSnapshot.HIDDEN;
+            return;
+        }
+
+        String titleStr = recording
+                ? "\u00A7d\u00A7lRend Kuudra T5 \u00A7c\u25CF REC"
+                : "\u00A7d\u00A7lRend Kuudra T5";
+        if (kuudra != null && kuudra.present() && !kuudra.spawnDirection().isEmpty()) {
+            titleStr += " \u00A78[" + kuudra.spawnDirection() + "]";
+        }
+
+        String distStr;
+        if (pos != null && pos.valid()) {
+            String color = pos.isOutOfPullRange() ? "\u00A7c"
+                    : (pos.isBorderlinePullRange() || pos.offCenterAngle() ? "\u00A7e" : "\u00A7a");
+            String arrow = pos.formatShortCameraArrow();
+            String arrowSuffix = (!arrow.isEmpty() && pos.lookAngleDeg() > RendDiagnosticAnalyzer.IDEAL_CAM_ANGLE_MAX_DEG)
+                    ? " (" + arrow + ")"
+                    : "";
+            distStr = String.format(
+                    Locale.ROOT,
+                    "\u00A77Dist: %s%.1fm \u00A78| \u00A77dY: \u00A7f%+.1f \u00A78| \u00A77Angle: %s%.0f\u00B0%s",
+                    color, pos.distanceToSurface(), pos.deltaY(), color, pos.lookAngleDeg(), arrowSuffix
+            );
+        } else {
+            distStr = "\u00A77Boss P4: \u00A78Waiting...";
+        }
+
+        String handStr;
+        if (handItem == null || handItem.isEmpty()) {
+            handStr = "\u00A78Empty";
+        } else if (handItem.hasUltimateRend()) {
+            handStr = "\u00A7a" + handItem.formatSummary() + " \u2714";
+        } else if (handItem.hasUltimateDuplex()) {
+            handStr = "\u00A7c" + handItem.formatSummary() + " \u2716";
+        } else {
+            handStr = "\u00A7e" + handItem.formatSummary();
+        }
+
+        String feroStr;
+        if (ferocity > 0.0) {
+            feroStr = String.format(Locale.ROOT, " \u00A78| \u00A77Fero: \u00A7c%.0f \u2716", ferocity);
+        } else if (ferocity == 0.0) {
+            feroStr = " \u00A78| \u00A77Fero: \u00A7a0";
+        } else {
+            feroStr = "";
+        }
+
+        liveSnapshot = new LiveSnapshot(
+                true,
+                Component.literal(titleStr),
+                Component.literal(distStr),
+                Component.literal("\u00A77Hand: " + handStr + feroStr)
+        );
+    }
+
+    public static void render(GuiGraphicsExtractor g, Minecraft mc, int screenW, int screenH) {
+        if (mc == null || mc.font == null) {
+            return;
+        }
+        Font font = mc.font;
+        int lineH = font.lineHeight;
+        renderPullCue(g, font, screenW, screenH);
+        float scale = Math.max(0.2f, ModConfig.INSTANCE.rendDebugHudScale);
+        int x = Math.max(4, Math.min(ModConfig.INSTANCE.rendDebugHudX, screenW - 40));
+        int y = Math.max(4, Math.min(ModConfig.INSTANCE.rendDebugHudY, screenH - 20));
+
+        // Priority 1: Post-pull diagnostic report HUD or step-by-step preview (transparent text only)
+        ReportSnapshot report = reportSnapshot;
+        if (ModConfig.INSTANCE.enableRendDebugger && report.isActive(System.currentTimeMillis())) {
+            List<Component> lines = report.lines();
+            int totalH = (int) ((lines.size() * (lineH + LINE_GAP)) * scale);
+            int drawYBase = Math.max(4, Math.min(y, screenH - totalH - 4));
+            g.pose().pushMatrix();
+            g.pose().translate(x, drawYBase);
+            g.pose().scale(scale, scale);
+            int drawY = 0;
+            for (int i = 0; i < lines.size(); i++) {
+                g.text(font, lines.get(i), 0, drawY, 0xFFFFFFFF);
+                drawY += lineH + LINE_GAP;
+            }
+            g.pose().popMatrix();
+            return;
+        }
+
+        // Priority 2: Live Kuudra T5 HUD (transparent text only)
+        if (!ModConfig.INSTANCE.enableRendDebugHud || (ModConfig.INSTANCE.rendOnlyInKuudra && !SkyblockDetector.isInKuudra)) {
+            return;
+        }
+        LiveSnapshot snap = liveSnapshot;
+        if (!snap.visible()) {
+            return;
+        }
+
+        g.pose().pushMatrix();
+        g.pose().translate(x, y);
+        g.pose().scale(scale, scale);
+        int drawY = 0;
+        g.text(font, snap.titleLine(), 0, drawY, 0xFFFFFFFF);
+        drawY += lineH + LINE_GAP;
+        g.text(font, snap.distLine(), 0, drawY, 0xFFFFFFFF);
+        drawY += lineH + LINE_GAP;
+        g.text(font, snap.handFeroLine(), 0, drawY, 0xFFFFFFFF);
+        g.pose().popMatrix();
+    }
+
+    private static void renderPullCue(GuiGraphicsExtractor g, Font font, int screenW, int screenH) {
+        if (!ModConfig.INSTANCE.enableRendDebugger || !ModConfig.INSTANCE.rendPullCue) {
+            return;
+        }
+        PullCueState cue = pullCueState;
+        if (cue == PullCueState.NONE) {
+            return;
+        }
+        Component text;
+        float baseScale = Math.max(0.2f, ModConfig.INSTANCE.rendPullCueScale);
+        float cueScale;
+        switch (cue) {
+            case PROGRESS -> {
+                int pct = Math.max(0, Math.min(99, pullCuePercent));
+                text = PERCENT_COMPONENTS[pct];
+                cueScale = Math.max(0.2f, baseScale * 0.85f);
+            }
+            case PULL_NOW -> {
+                text = getCustomPullComponent();
+                cueScale = baseScale;
+            }
+            case WRONG_WEAPON -> {
+                text = CUE_WRONG_WEAPON;
+                cueScale = Math.max(0.2f, baseScale * 0.85f);
+            }
+            default -> {
+                return;
+            }
+        }
+        int textW = font.width(text);
+        int drawX = resolvePullCueX(screenW, textW, cueScale);
+        int drawY = resolvePullCueY(screenH);
+        g.pose().pushMatrix();
+        g.pose().translate(drawX, drawY);
+        g.pose().scale(cueScale, cueScale);
+        g.text(font, text, 0, 0, 0xFFFFFFFF);
+        g.pose().popMatrix();
+    }
+}

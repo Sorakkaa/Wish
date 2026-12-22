@@ -17,10 +17,12 @@ public class GhostBlockManager {
     private static final java.util.Map<String, net.minecraft.world.level.block.Block> BLOCK_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
     public static final net.minecraft.world.level.block.state.BlockState CACHED_WARPED_FENCE_STATE = net.minecraft.world.level.block.Blocks.WARPED_FENCE.defaultBlockState();
     public static volatile boolean isGhostBlocksEnabled = true;
+    public static volatile boolean isPlatformGhostBlocksEnabled = true;
     public static volatile boolean isGlassGhostBlocksEnabled = true;
 
     public static void init() {
         isGhostBlocksEnabled = com.wish.client.config.ModConfig.INSTANCE.enableCustomBlocksF7M7;
+        isPlatformGhostBlocksEnabled = com.wish.client.config.ModConfig.INSTANCE.enablePlatformBlocksF7M7;
         isGlassGhostBlocksEnabled = com.wish.client.config.ModConfig.INSTANCE.enableGlassBlocksF7M7;
         load();
     }
@@ -49,20 +51,25 @@ public class GhostBlockManager {
 
     public static net.minecraft.world.level.block.state.BlockState resolveVisualBlockState(
             net.minecraft.world.level.block.state.BlockState originalState, long posKey) {
-        if (originalState == null || originalState.isAir()) {
+        if (!isGhostBlocksEnabled || originalState == null || originalState.isAir()) {
             return null;
         }
         if (originalState.getBlock() == net.minecraft.world.level.block.Blocks.NETHER_BRICK_FENCE) {
-            return CACHED_WARPED_FENCE_STATE;
+            return isPlatformGhostBlocksEnabled ? CACHED_WARPED_FENCE_STATE : null;
         }
         String ghost = getGhostBlockMaterial(posKey);
         if (ghost == null) {
             return null;
         }
-        if (ghost.contains("glass") && !isGlassGhostBlocksEnabled) {
+        boolean isGlass = ghost.contains("glass");
+        if (isGlass) {
+            if (!isGlassGhostBlocksEnabled) {
+                return null;
+            }
+        } else if (!isPlatformGhostBlocksEnabled) {
             return null;
         }
-        if ("minecraft:air".equals(ghost)) {
+        if ("minecraft:air".equals(ghost) || "air".equals(ghost)) {
             return net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
         }
         return getGhostBlockVisualState(originalState, ghost);

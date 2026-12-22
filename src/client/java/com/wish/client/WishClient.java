@@ -3,14 +3,23 @@ package com.wish.client;
 import com.wish.client.command.WishCommands;
 import com.wish.client.config.ModConfig;
 import com.wish.client.features.AutomatonManager;
+import com.wish.client.features.AutoRequeueManager;
 import com.wish.client.features.Calca50Calculator;
 import com.wish.client.features.CalcataCalculator;
 import com.wish.client.features.CalmCalculator;
 import com.wish.client.features.CalcataManager;
 import com.wish.client.features.DungeonLagTracker;
 import com.wish.client.features.FunChatCommands;
+import com.wish.client.features.ServerPingTracker;
+import com.wish.client.features.ServerTpsTracker;
+import com.wish.client.features.UtilityChatCommands;
 import com.wish.client.features.GhostBlockManager;
 import com.wish.client.features.JerryModeManager;
+import com.wish.client.features.KuudraLagTracker;
+import com.wish.client.features.KuudraManager;
+import com.wish.client.features.KuudraRadarManager;
+import com.wish.client.features.rend.RendBoneAimSpotRenderer;
+import com.wish.client.features.rend.RendDebugger;
 import com.wish.client.features.MineshaftPortalManager;
 import com.wish.client.features.MiningAbilityManager;
 import com.wish.client.features.PrecursorCityLocator;
@@ -61,16 +70,23 @@ public class WishClient implements ClientModInitializer {
 		com.wish.client.features.cosmetic.CosmeticSyncManager.init();
 		com.wish.client.features.cosmetic.remote.RemoteCosmeticManager.init();
 		GhostBlockManager.init();
+		KuudraManager.init();
 		AutomatonManager.init();
 		com.wish.client.features.visual.LyricsManager.init();
 		LevelRenderEvents.COLLECT_SUBMITS.register(LyricsRenderer::renderWorld);
 		LevelRenderEvents.END_MAIN.register(CatPawTrailManager::renderWorld);
+		LevelRenderEvents.END_MAIN.register(RendBoneAimSpotRenderer::renderWorld);
 
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> WishCommands.register(dispatcher));
 
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
 			SkyblockDetector.onClientTick(mc);
 			DungeonLagTracker.onClientTick();
+			KuudraLagTracker.onClientTick(mc);
+			KuudraRadarManager.onClientTick(mc);
+			RendDebugger.onClientTick(mc);
+			AutoRequeueManager.onClientTick(mc);
+			ServerPingTracker.onClientTick(mc);
 			PrecursorCityLocator.onClientTick(mc);
 			AutomatonManager.onClientTick(mc);
 			MineshaftPortalManager.onClientTick(mc);
@@ -113,6 +129,14 @@ public class WishClient implements ClientModInitializer {
 			com.wish.client.features.SlayerOwnBossTracker.INSTANCE.reset();
 			CalcataManager.reset();
 			DungeonLagTracker.forceEndRun();
+			KuudraLagTracker.reset();
+			KuudraRadarManager.reset();
+			RendDebugger.reset();
+			RendBoneAimSpotRenderer.reset();
+			ServerTpsTracker.reset();
+			ServerPingTracker.reset();
+			UtilityChatCommands.reset();
+			AutoRequeueManager.reset();
 			JerryModeManager.deactivate();
 			SorakaModeManager.deactivate();
 		});
@@ -157,6 +181,7 @@ public class WishClient implements ClientModInitializer {
 				}
 			}
 			FunChatCommands.checkFunCommands(lower, message);
+			UtilityChatCommands.handleOutgoingChat(message);
 		});
 
 		ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
@@ -182,8 +207,12 @@ public class WishClient implements ClientModInitializer {
 			String text = message.getString();
 			if (text != null && !text.contains("[Wish]")) {
 				DungeonLagTracker.onChatMessage(text);
+				KuudraLagTracker.onChatMessage(text);
+				RendDebugger.onChatMessage(text);
 				SlayerCarryManager.onChatMessage(text);
 				MiningAbilityManager.onChatMessage(text);
+				AutoRequeueManager.onChatMessage(text);
+				UtilityChatCommands.handleIncomingChat(text);
 				if (ModConfig.INSTANCE.enableMiningAutomaton) {
 					AutomatonManager.onChatMessage(message);
 					if (ModConfig.INSTANCE.enablePrecursorCityScanner) {
@@ -198,8 +227,12 @@ public class WishClient implements ClientModInitializer {
 			String text = message.getString();
 			if (text != null && !text.contains("[Wish]")) {
 				DungeonLagTracker.onChatMessage(text);
+				KuudraLagTracker.onChatMessage(text);
+				RendDebugger.onChatMessage(text);
 				SlayerCarryManager.onChatMessage(text);
 				MiningAbilityManager.onChatMessage(text);
+				AutoRequeueManager.onChatMessage(text);
+				UtilityChatCommands.handleIncomingChat(text);
 				if (ModConfig.INSTANCE.enableMiningAutomaton) {
 					AutomatonManager.onChatMessage(message);
 					if (ModConfig.INSTANCE.enablePrecursorCityScanner) {

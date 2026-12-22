@@ -82,6 +82,11 @@ public class GuiMixin {
         return CustomModelManager.getCustomNameComponent(this.lastToolHighlight);
     }
 
+    @Inject(method = "setOverlayMessage", at = @At("HEAD"))
+    private void wish$onSetOverlayMessage(Component message, boolean animateColor, CallbackInfo ci) {
+        com.wish.client.features.rend.RendDebugger.onActionBarMessage(message);
+    }
+
     @Inject(method = "tick()V", at = @At("HEAD"))
     private void wish$onHudTick(CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
@@ -126,7 +131,7 @@ public class GuiMixin {
         int screenW = mc.getWindow().getGuiScaledWidth();
         int screenH = mc.getWindow().getGuiScaledHeight();
 
-        if (ModConfig.INSTANCE.enableLagTimeLost) {
+        if (ModConfig.INSTANCE.enableLagTimeLost || ModConfig.INSTANCE.enableKuudraLagTracker) {
             var lag = HudStateContainer.getLagSnapshot();
             if (lag.isLagging()) {
                 int padX = 6;
@@ -151,6 +156,8 @@ public class GuiMixin {
         var currentScreen = mc.gui != null ? mc.gui.screen() : null;
         if (currentScreen == null || currentScreen instanceof net.minecraft.client.gui.screens.ChatScreen) {
             com.wish.client.features.AutomatonHudOverlay.render(guiGraphics, mc, screenW, screenH, 0, 0, false);
+            com.wish.client.features.KuudraRadarOverlay.render(guiGraphics, mc, screenW, screenH, deltaTracker.getGameTimeDeltaPartialTick(true));
+            com.wish.client.features.rend.RendDebugHudOverlay.render(guiGraphics, mc, screenW, screenH);
         }
 
         if (ModConfig.INSTANCE.enableMiningAutomaton && ModConfig.INSTANCE.enablePrecursorCityScanner) {

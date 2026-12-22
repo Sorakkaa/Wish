@@ -38,6 +38,7 @@ public class UpdateManager {
     private static final String UPDATE_URL = "https://api.github.com/repos/Sorakkaa/Wish/releases/latest";
     private static final String FALLBACK_DOWNLOAD_URL = "https://github.com/Sorakkaa/Wish/releases/latest";
     private static final long NOTIFICATION_DELAY_SECONDS = 7L;
+    private static final long HOURLY_CHECK_INTERVAL_MINUTES = 60L;
     private static final long REFRESH_TTL_MS = 30L * 60L * 1000L;
     private static final int DEFAULT_CHAT_WIDTH_PX = 320;
     private static final int MAX_CHANGELOG_CHARS = 220;
@@ -68,6 +69,13 @@ public class UpdateManager {
 
     private static final AtomicLong JOIN_GENERATION = new AtomicLong(0L);
     private static final AtomicBoolean FETCH_IN_FLIGHT = new AtomicBoolean(false);
+    private static final AtomicBoolean HOURLY_SCHEDULER_STARTED = new AtomicBoolean(false);
+
+    private enum CheckMode {
+        BACKGROUND,
+        INTERACTIVE,
+        PERIODIC
+    }
 
     private static volatile UpdateInfo cachedUpdate = null;
     private static volatile long lastFetchMs = 0L;
@@ -95,8 +103,10 @@ public class UpdateManager {
             return;
         }
 
+        ensureHourlyCheckScheduled();
+
         if (cachedUpdate == null || (System.currentTimeMillis() - lastFetchMs) > REFRESH_TTL_MS) {
-            checkForUpdatesInternal(false);
+            checkForUpdatesInternal(CheckMode.BACKGROUND);
         }
 
         SCHEDULER.schedule(() -> {
@@ -153,12 +163,30 @@ public class UpdateManager {
     }
 
     public static void checkForUpdates() {
+        ensureHourlyCheckScheduled();
         if (!ModConfig.INSTANCE.enableUpdateCheck) return;
-        checkForUpdatesInternal(false);
+        checkForUpdatesInternal(CheckMode.BACKGROUND);
     }
 
     public static void checkNowInteractive() {
-        checkForUpdatesInternal(true);
+        ensureHourlyCheckScheduled();
+        checkForUpdatesInternal(CheckMode.INTERACTIVE);
+    }
+
+    private static void ensureHourlyCheckScheduled() {
+        if (!HOURLY_SCHEDULER_STARTED.compareAndSet(false, true)) {
+            return;
+        }
+        SCHEDULER.scheduleAtFixedRate(() -> {
+            try {
+                if (!ModConfig.INSTANCE.enableUpdateCheck) {
+                    return;
+                }
+                checkForUpdatesInternal(CheckMode.PERIODIC);
+            } catch (Throwable t) {
+                LOGGER.debug("Periodic update check failed: {}", t.getMessage());
+            }
+        }, HOURLY_CHECK_INTERVAL_MINUTES, HOURLY_CHECK_INTERVAL_MINUTES, TimeUnit.MINUTES);
     }
 
     public static void ignoreVersion(String rawVersion) {
@@ -181,7 +209,9 @@ public class UpdateManager {
                         .withStyle(Style.EMPTY.withColor(0x55FF55).withBold(false))));
     }
 
-    private static void checkForUpdatesInternal(boolean interactive) {
+    private static void checkForUpdatesInternal(CheckMode mode) {
+        boolean interactive = mode == CheckMode.INTERACTIVE;
+        boolean periodic = mode == CheckMode.PERIODIC;
         if (!FETCH_IN_FLIGHT.compareAndSet(false, true)) {
             if (interactive) {
                 UpdateInfo current = cachedUpdate;
@@ -189,6 +219,11 @@ public class UpdateManager {
                     sendInteractiveBanner(current);
                 } else {
                     WishClient.sendLocalChatMessage("Update check is already running...");
+                }
+            } else if (periodic) {
+                UpdateInfo current = cachedUpdate;
+                if (current != null) {
+                    tryDeliverPeriodicBanner(current);
                 }
             }
             return;
@@ -216,7 +251,7 @@ public class UpdateManager {
                     JsonObject json = HttpClientUtils.parseJsonObject(body);
                     UpdateInfo info = parseReleaseJson(json, WishClient.MOD_VERSION);
                     cachedUpdate = info;
-                    handleFetchResult(info, interactive);
+                    handleFetchResult(info, mode);
                 } else if (responseCode == 404) {
                     LOGGER.debug("No release published on GitHub yet (HTTP 404).");
                     if (interactive) {
@@ -226,12 +261,16 @@ public class UpdateManager {
                     LOGGER.warn("Failed to check for updates, HTTP response code: {}", responseCode);
                     if (interactive) {
                         WishClient.sendLocalChatMessage("§cUpdate check failed (HTTP " + responseCode + ").");
+                    } else if (periodic && cachedUpdate != null) {
+                        tryDeliverPeriodicBanner(cachedUpdate);
                     }
                 }
             } catch (Exception e) {
                 LOGGER.error("Failed to check for updates", e);
                 if (interactive) {
                     WishClient.sendLocalChatMessage("§cFailed to check for updates.");
+                } else if (periodic && cachedUpdate != null) {
+                    tryDeliverPeriodicBanner(cachedUpdate);
                 }
             } finally {
                 if (conn != null) conn.disconnect();
@@ -240,7 +279,8 @@ public class UpdateManager {
         });
     }
 
-    private static void handleFetchResult(UpdateInfo info, boolean interactive) {
+    private static void handleFetchResult(UpdateInfo info, CheckMode mode) {
+        boolean interactive = mode == CheckMode.INTERACTIVE;
         if (info == null) {
             LOGGER.debug("Wish is up to date (v{})", WishClient.MOD_VERSION);
             if (interactive) {
@@ -250,6 +290,10 @@ public class UpdateManager {
         }
 
         LOGGER.info("New version v{} available! Download URL: {}", info.version(), info.directDownloadUrl());
+        if (mode == CheckMode.PERIODIC) {
+            tryDeliverPeriodicBanner(info);
+            return;
+        }
         Minecraft mc = Minecraft.getInstance();
         mc.execute(() -> {
             if (interactive) {
@@ -261,6 +305,22 @@ public class UpdateManager {
             if (gen > 0L && elapsedMs >= NOTIFICATION_DELAY_SECONDS * 1000L) {
                 tryDeliverJoinBanner(gen);
             }
+        });
+    }
+
+    private static void tryDeliverPeriodicBanner(UpdateInfo info) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null) {
+            return;
+        }
+        mc.execute(() -> {
+            if (mc.player == null || mc.level == null) {
+                return;
+            }
+            if (!shouldNotify(info, ModConfig.INSTANCE.enableUpdateCheck, ModConfig.INSTANCE.ignoredUpdateVersion)) {
+                return;
+            }
+            mc.player.sendSystemMessage(buildOdinBannerForClient(info, mc));
         });
     }
 

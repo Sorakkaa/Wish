@@ -45,11 +45,15 @@ public class WishModelScreen extends Screen {
     private static final int PAGE_CENTER_HALF_GAP = 28;
 
     private int activeSectionTab = 0;
+    private final boolean isArmorTarget;
     private final WishModelNameTab nameTab;
+    private final WishModelDyeTab dyeTab;
 
     private String cachedPreviewModelId = null;
     private ItemStack cachedPreviewStack = null;
     private Boolean cachedPreviewGlow = null;
+    private String cachedPreviewDyeId = null;
+    private int cachedPreviewDyeRgb = -1;
     private boolean cachedPreviewHasOverride = false;
     private ItemStack cachedPreviewDisplayStack = null;
     private String cachedPreviewName = null;
@@ -78,7 +82,9 @@ public class WishModelScreen extends Screen {
 
         this.targetKey = CustomModelManager.getItemTargetKey(this.heldStack);
         this.targetDisplayName = CustomModelManager.getItemDisplayName(this.heldStack);
+        this.isArmorTarget = CustomModelManager.isArmorItem(this.heldStack);
         this.nameTab = new WishModelNameTab(this.targetKey, this.targetDisplayName);
+        this.dyeTab = this.isArmorTarget ? new WishModelDyeTab(this.targetKey) : null;
 
         updateFilteredOptions();
     }
@@ -175,12 +181,23 @@ public class WishModelScreen extends Screen {
 
         int tabBtnH = 16;
         int tabBtnY = winY + 11;
-        int tabNameW = 86;
         int tabModelsW = 54;
-        int tabNameX = closeX - tabNameW - 8;
-        int tabModelsX = tabNameX - tabModelsW - 6;
-        renderTopTabButton(g, tabModelsX, tabBtnY, tabModelsW, tabBtnH, "Models", activeSectionTab == 0, mx, my, colAccent, colAccentDim);
-        renderTopTabButton(g, tabNameX, tabBtnY, tabNameW, tabBtnH, "Name & Colors", activeSectionTab == 1, mx, my, colAccent, colAccentDim);
+        int tabNameW = 46;
+        int tabDyesW = 44;
+        int tabRightX = closeX - 8;
+        if (isArmorTarget) {
+            int tabDyesX = tabRightX - tabDyesW;
+            int tabNameX = tabDyesX - tabNameW - 6;
+            int tabModelsX = tabNameX - tabModelsW - 6;
+            renderTopTabButton(g, tabModelsX, tabBtnY, tabModelsW, tabBtnH, "Models", activeSectionTab == 0, mx, my, colAccent, colAccentDim);
+            renderTopTabButton(g, tabNameX, tabBtnY, tabNameW, tabBtnH, "Name", activeSectionTab == 1, mx, my, colAccent, colAccentDim);
+            renderTopTabButton(g, tabDyesX, tabBtnY, tabDyesW, tabBtnH, "Dyes", activeSectionTab == 2, mx, my, colAccent, colAccentDim);
+        } else {
+            int tabNameX = tabRightX - tabNameW;
+            int tabModelsX = tabNameX - tabModelsW - 6;
+            renderTopTabButton(g, tabModelsX, tabBtnY, tabModelsW, tabBtnH, "Models", activeSectionTab == 0, mx, my, colAccent, colAccentDim);
+            renderTopTabButton(g, tabNameX, tabBtnY, tabNameW, tabBtnH, "Name", activeSectionTab == 1, mx, my, colAccent, colAccentDim);
+        }
 
         boolean closeHover = mx >= closeX && mx <= closeX + closeBtnSize && my >= closeY && my <= closeY + closeBtnSize;
         RenderUtils.fillRoundedRect(g, closeX, closeY, closeBtnSize, closeBtnSize, 4, closeHover ? 0xAAFF3333 : 0x00000000);
@@ -204,6 +221,8 @@ public class WishModelScreen extends Screen {
         String assignedModelId = CustomModelManager.getOverride(targetKey);
         boolean hasOverride = (assignedModelId != null && !assignedModelId.isEmpty() && !"default".equalsIgnoreCase(assignedModelId));
         Component customNameComp = resolveCachedCustomName(CustomModelManager.getNameOverride(targetKey));
+        String assignedDyeId = isArmorTarget ? CustomModelManager.getDyeOverride(targetKey) : null;
+        boolean hasDye = assignedDyeId != null && !assignedDyeId.isEmpty();
         boolean hasAnyOverride = CustomModelManager.hasAnyOverride(targetKey);
 
         int resetBtnW = 54;
@@ -239,6 +258,10 @@ public class WishModelScreen extends Screen {
         }
         if (customNameComp != null) {
             modelStatus += "  §7|  Name: §dCustom";
+        }
+        if (hasDye) {
+            var dyeEntry = com.wish.client.features.ArmorDyeCatalog.findById(assignedDyeId);
+            modelStatus += "  §7|  Dye: §b" + (dyeEntry != null ? dyeEntry.name().replace(" Dye", "") : assignedDyeId);
         }
         g.enableScissor(infoTextX, bannerY + 19, targetLabelEnd, bannerY + 35);
         g.text(font, modelStatus, infoTextX, bannerY + 21, 0xFFDDDDDD);
@@ -364,19 +387,31 @@ public class WishModelScreen extends Screen {
                     "\u25B6", canNext, mx, my, colAccentDim, null, null);
             renderPageNavButton(g, getPageJumpNextX(centerX), pageBarY, PAGE_JUMP_BTN_W, PAGE_BTN_H,
                     "\u25B6\u25B6", canNext, mx, my, colAccentDim, "+5 Pages", "Jump 5 pages forward (or Shift+Scroll)");
-        } else {
+        } else if (activeSectionTab == 1) {
             previewPanelY = ctrlY;
             previewPanelH = winY + winH - ctrlY - 8;
             nameTab.render(g, font, gridX, ctrlY, gridW, previewPanelH, mx, my, colAccent, colAccentDim);
+        } else if (activeSectionTab == 2 && dyeTab != null) {
+            previewPanelY = ctrlY;
+            previewPanelH = winY + winH - ctrlY - 8;
+            dyeTab.render(g, font, gridX, ctrlY, gridW, previewPanelH, mx, my, colAccent, colAccentDim);
+        } else {
+            previewPanelY = ctrlY;
+            previewPanelH = winY + winH - ctrlY - 8;
         }
 
         renderPreviewPanel(g, prevX, previewPanelY, PREVIEW_W, previewPanelH,
-                assignedModelId, hasOverride, isGlowActive, customNameComp, mx, my, colAccent);
+                assignedModelId, hasOverride, isGlowActive, assignedDyeId, customNameComp, mx, my, colAccent);
 
         if (activeSectionTab == 1) {
             if (hoveredTooltipTitle == null && nameTab.getHoveredTitle() != null) {
                 hoveredTooltipTitle = nameTab.getHoveredTitle();
                 hoveredTooltipDesc = nameTab.getHoveredDesc();
+            }
+        } else if (activeSectionTab == 2 && dyeTab != null) {
+            if (hoveredTooltipTitle == null && dyeTab.getHoveredTitle() != null) {
+                hoveredTooltipTitle = dyeTab.getHoveredTitle();
+                hoveredTooltipDesc = dyeTab.getHoveredDesc();
             }
         }
 
@@ -435,21 +470,28 @@ public class WishModelScreen extends Screen {
 
     private void renderPreviewPanel(
             GuiGraphicsExtractor g, int prevX, int contentY, int previewW, int contentH,
-            String assignedModelId, boolean hasOverride, boolean isGlowActive,
+            String assignedModelId, boolean hasOverride, boolean isGlowActive, String assignedDyeId,
             Component customNameComp, int mx, int my, int colAccent) {
         RenderUtils.fillRoundedRect(g, prevX, contentY, previewW, contentH, 4, 0x00000000);
         RenderUtils.drawGradientOutline(g, prevX, contentY, previewW, contentH, 4, colAccent, colAccent);
 
         g.text(font, "MODEL PREVIEW", prevX + (previewW - font.width("MODEL PREVIEW")) / 2, contentY + 8, colAccent);
 
+        boolean hasDye = isArmorTarget && assignedDyeId != null && !assignedDyeId.isEmpty();
+        int currentDyeRgb = hasDye ? com.wish.client.features.ArmorDyeCatalog.resolveCurrentRgb(assignedDyeId, System.currentTimeMillis()) : -1;
+
         boolean previewDirty = cachedPreviewDisplayStack == null
                 || cachedPreviewHasOverride != hasOverride
                 || cachedPreviewGlow == null
                 || cachedPreviewGlow.booleanValue() != isGlowActive
+                || !Objects.equals(cachedPreviewDyeId, assignedDyeId)
+                || cachedPreviewDyeRgb != currentDyeRgb
                 || (hasOverride && !assignedModelId.equals(cachedPreviewModelId));
         if (previewDirty) {
             cachedPreviewHasOverride = hasOverride;
             cachedPreviewGlow = isGlowActive;
+            cachedPreviewDyeId = assignedDyeId;
+            cachedPreviewDyeRgb = currentDyeRgb;
             ItemStack baseStack;
             if (hasOverride) {
                 cachedPreviewModelId = assignedModelId;
@@ -459,6 +501,13 @@ public class WishModelScreen extends Screen {
                 cachedPreviewModelId = null;
                 cachedPreviewStack = null;
                 baseStack = heldStack.copy();
+            }
+            if (hasDye && currentDyeRgb >= 0) {
+                if (!hasOverride) {
+                    baseStack = CustomModelManager.createDyedArmorCopy(heldStack, assignedDyeId, System.currentTimeMillis());
+                } else if (CustomModelManager.isLeatherArmorItem(baseStack.getItem())) {
+                    baseStack.set(DataComponents.DYED_COLOR, new net.minecraft.world.item.component.DyedItemColor(currentDyeRgb));
+                }
             }
             baseStack.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, isGlowActive);
             cachedPreviewDisplayStack = baseStack;
@@ -493,9 +542,15 @@ public class WishModelScreen extends Screen {
 
         String statusTxt = hasOverride ? "§a✓ Custom Model Active" : "§7Original Texture";
         g.text(font, statusTxt, prevX + (previewW - font.width(statusTxt)) / 2, contentY + 125, 0xFFFFFFFF);
+        int badgeY = contentY + 137;
         if (customNameComp != null) {
             String nameBadge = "§d✦ Custom Name Active";
-            g.text(font, nameBadge, prevX + (previewW - font.width(nameBadge)) / 2, contentY + 137, 0xFFFFFFFF);
+            g.text(font, nameBadge, prevX + (previewW - font.width(nameBadge)) / 2, badgeY, 0xFFFFFFFF);
+            badgeY += 12;
+        }
+        if (hasDye) {
+            String dyeBadge = "§b✦ Custom Dye Active";
+            g.text(font, dyeBadge, prevX + (previewW - font.width(dyeBadge)) / 2, badgeY, 0xFFFFFFFF);
         }
 
         int togW = previewW - 16;
@@ -516,7 +571,7 @@ public class WishModelScreen extends Screen {
         try {
             return handleMouseClicked(event, focused);
         } finally {
-            syncTextInputState();
+            syncTextInputState(true);
         }
     }
 
@@ -546,26 +601,44 @@ public class WishModelScreen extends Screen {
         int gridW = bannerW - PREVIEW_W - 8;
         int gridX = bannerX;
 
+        int previewPanelHForTab = winY + winH - ctrlY - 8;
         if (activeSectionTab == 1 && nameTab.mouseClicked(gridX, ctrlY, gridW, mx, my)) {
+            searchFocused = false;
+            return true;
+        }
+        if (activeSectionTab == 2 && dyeTab != null && dyeTab.mouseClicked(gridX, ctrlY, gridW, previewPanelHForTab, mx, my)) {
             searchFocused = false;
             return true;
         }
 
         int tabBtnH = 16;
         int tabBtnY = winY + 11;
-        int tabNameW = 86;
         int tabModelsW = 54;
-        int tabNameX = closeX - tabNameW - 8;
+        int tabNameW = 46;
+        int tabDyesW = 44;
+        int tabRightX = closeX - 8;
+        int tabDyesX = isArmorTarget ? (tabRightX - tabDyesW) : -1;
+        int tabNameX = isArmorTarget ? (tabDyesX - tabNameW - 6) : (tabRightX - tabNameW);
         int tabModelsX = tabNameX - tabModelsW - 6;
 
         if (mx >= tabModelsX && mx < tabModelsX + tabModelsW && my >= tabBtnY && my < tabBtnY + tabBtnH) {
             activeSectionTab = 0;
+            nameTab.blurInput();
+            if (dyeTab != null) dyeTab.blurSearch();
             return true;
         }
         if (mx >= tabNameX && mx < tabNameX + tabNameW && my >= tabBtnY && my < tabBtnY + tabBtnH) {
             activeSectionTab = 1;
             searchFocused = false;
+            if (dyeTab != null) dyeTab.blurSearch();
             nameTab.syncFromConfig();
+            nameTab.focusInput();
+            return true;
+        }
+        if (isArmorTarget && mx >= tabDyesX && mx < tabDyesX + tabDyesW && my >= tabBtnY && my < tabBtnY + tabBtnH) {
+            activeSectionTab = 2;
+            searchFocused = false;
+            nameTab.blurInput();
             return true;
         }
 
@@ -593,7 +666,7 @@ public class WishModelScreen extends Screen {
             return true;
         }
 
-        if (activeSectionTab == 1) {
+        if (activeSectionTab == 1 || activeSectionTab == 2) {
             searchFocused = false;
             return super.mouseClicked(event, focused);
         }
@@ -683,12 +756,23 @@ public class WishModelScreen extends Screen {
             }
             return true;
         }
+        if (activeSectionTab == 2 && dyeTab != null) {
+            if (scrollY < 0) {
+                dyeTab.stepPage(1);
+            } else if (scrollY > 0) {
+                dyeTab.stepPage(-1);
+            }
+            return true;
+        }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
     @Override
     public boolean charTyped(net.minecraft.client.input.CharacterEvent event) {
         if (activeSectionTab == 1 && nameTab.charTyped(event)) {
+            return true;
+        }
+        if (activeSectionTab == 2 && dyeTab != null && dyeTab.charTyped(event)) {
             return true;
         }
         char chr = (char) event.codepoint();
@@ -705,12 +789,21 @@ public class WishModelScreen extends Screen {
         try {
             return handleKeyPressed(event);
         } finally {
-            syncTextInputState();
+            syncTextInputState(false);
         }
     }
 
     private boolean handleKeyPressed(net.minecraft.client.input.KeyEvent event) {
         if (activeSectionTab == 1 && nameTab.keyPressed(event)) {
+            return true;
+        }
+        if (activeSectionTab == 2 && dyeTab != null && dyeTab.keyPressed(event)) {
+            return true;
+        }
+        if (activeSectionTab == 1 && nameTab.isCapturingKeyboard()) {
+            return true;
+        }
+        if (activeSectionTab == 2 && dyeTab != null && dyeTab.isCapturingKeyboard()) {
             return true;
         }
         int key = event.key();
@@ -768,19 +861,34 @@ public class WishModelScreen extends Screen {
 
     private boolean hasFocusedTextInput() {
         return (activeSectionTab == 0 && searchFocused)
-                || (activeSectionTab == 1 && nameTab.isCapturingKeyboard());
+                || (activeSectionTab == 1 && nameTab.isCapturingKeyboard())
+                || (activeSectionTab == 2 && dyeTab != null && dyeTab.isCapturingKeyboard());
     }
 
-    private void syncTextInputState() {
+    private void syncTextInputState(boolean forceRestart) {
         boolean wantActive = hasFocusedTextInput();
-        if (wantActive == textInputActive || this.minecraft == null) {
+        if (this.minecraft == null) {
             return;
         }
-        textInputActive = wantActive;
         if (wantActive) {
-            this.minecraft.textInputManager().startTextInput(this);
-        } else {
-            this.minecraft.textInputManager().stopTextInput(this);
+            if (activeSectionTab == 1) {
+                int[] b = nameTab.getInputBounds();
+                if (b[2] > 0 && b[3] > 0) {
+                    this.minecraft.textInputManager().setTextInputArea(b[0], b[1], b[0] + b[2], b[1] + b[3]);
+                }
+            } else if (activeSectionTab == 2 && dyeTab != null) {
+                int[] b = dyeTab.getSearchBounds();
+                if (b[2] > 0 && b[3] > 0) {
+                    this.minecraft.textInputManager().setTextInputArea(b[0], b[1], b[0] + b[2], b[1] + b[3]);
+                }
+            }
+            if (!textInputActive || forceRestart) {
+                textInputActive = true;
+                this.minecraft.onTextInputFocusChange(this, true);
+            }
+        } else if (textInputActive) {
+            textInputActive = false;
+            this.minecraft.onTextInputFocusChange(this, false);
         }
     }
 
@@ -792,13 +900,13 @@ public class WishModelScreen extends Screen {
     @Override
     public void tick() {
         super.tick();
-        syncTextInputState();
+        syncTextInputState(false);
     }
 
     @Override
     public void removed() {
         if (this.minecraft != null) {
-            this.minecraft.textInputManager().stopTextInput(this);
+            this.minecraft.onTextInputFocusChange(this, false);
         }
         textInputActive = false;
         super.removed();
@@ -806,7 +914,7 @@ public class WishModelScreen extends Screen {
 
     @Override
     public boolean shouldCloseOnEsc() {
-        return activeSectionTab != 1 || !nameTab.isCapturingKeyboard();
+        return !hasFocusedTextInput();
     }
 
     @Override

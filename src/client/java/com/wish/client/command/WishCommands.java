@@ -35,7 +35,7 @@ public final class WishCommands {
                     return 1;
                 })
             )
-            .then(ClientCommands.literal("model")
+            .then(ClientCommands.literal("customItem")
                 .executes(context -> openModelScreen())
             )
             .then(ClientCommands.literal("update")

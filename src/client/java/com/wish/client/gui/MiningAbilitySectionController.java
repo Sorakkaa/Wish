@@ -9,6 +9,7 @@ import net.minecraft.client.gui.screens.Screen;
 final class MiningAbilitySectionController {
 
     private static final int COL_TEXT = 0xFFE6E6F0;
+    private static final int COL_TEXT_DIM = 0xFF9999AA;
     private static final int COL_OFF = 0xFF555566;
 
     private static boolean sectionOpen = false;
@@ -90,7 +91,7 @@ final class MiningAbilitySectionController {
 
         int sx = cx + 10;
         int sw = cw - 10;
-        if (isToggleClicked(mx, my, sx, cy, sw, rowH)) {
+        if (WishConfigScreen.isToggleBtnClicked(mx, my, sx, cy, sw)) {
             ModConfig.INSTANCE.miningAbilityOnlyWithTool = !ModConfig.INSTANCE.miningAbilityOnlyWithTool;
             ModConfig.INSTANCE.save();
             MiningAbilityManager.refreshHudState();
@@ -98,7 +99,7 @@ final class MiningAbilitySectionController {
         }
         cy += rowH + 4;
 
-        if (isToggleClicked(mx, my, sx, cy, sw, rowH)) {
+        if (WishConfigScreen.isToggleBtnClicked(mx, my, sx, cy, sw)) {
             ModConfig.INSTANCE.enableMiningAbilitySound = !ModConfig.INSTANCE.enableMiningAbilitySound;
             ModConfig.INSTANCE.save();
             return true;
@@ -119,19 +120,21 @@ final class MiningAbilitySectionController {
             int my,
             int colAccent
     ) {
-        boolean hover = mx >= x && mx < x + w && my >= y && my < y + rowH;
-        RenderUtils.fillRoundedRect(g, x, y, w, rowH, 4, hover ? 0x333A3A50 : 0x22222230);
-        RenderUtils.drawGradientOutline(g, x, y, w, rowH, 4, 0x33FFFFFF, 0x11FFFFFF);
-        g.text(font, label, x + 8, y + (rowH - font.lineHeight) / 2, COL_TEXT);
+        boolean barHover = mx >= x && mx < x + w && my >= y && my < y + rowH;
+        boolean dotHover = WishConfigScreen.isToggleBtnClicked(mx, my, x, y, w);
+        int bgColor = barHover ? 0x443A3A42 : 0x2A2A2E33;
+        int borderColor = barHover ? 0x66888888 : 0x33555555;
 
-        int btnW = 34;
-        int btnH = 14;
-        int btnX = x + w - btnW - 8;
-        int btnY = y + (rowH - btnH) / 2;
-        int bg = state ? colAccent : COL_OFF;
-        RenderUtils.fillRoundedRect(g, btnX, btnY, btnW, btnH, 4, bg);
-        String txt = state ? "ON" : "OFF";
-        g.text(font, txt, btnX + (btnW - font.width(txt)) / 2, btnY + 3, 0xFFFFFFFF);
+        RenderUtils.fillRoundedRect(g, x, y, w, rowH, 4, bgColor);
+        RenderUtils.drawGradientOutline(g, x, y, w, rowH, 4, borderColor, 0x22222222);
+        g.text(font, label, x + 8, y + 7, state ? COL_TEXT : COL_TEXT_DIM);
+
+        int dotSize = 8;
+        int dotX = x + w - dotSize - 10;
+        int dotY = y + 7;
+        int dotCol = state ? (dotHover ? 0xFFBB00FF : colAccent) : (dotHover ? 0xFFFF5566 : COL_OFF);
+        RenderUtils.fillRoundedRect(g, dotX, dotY, dotSize, dotSize, 4, dotCol);
+        RenderUtils.drawGradientOutline(g, dotX, dotY, dotSize, dotSize, 4, dotHover ? 0xAAFFFFFF : 0x44FFFFFF, 0x11000000);
         return y + rowH + 4;
     }
 
@@ -139,13 +142,5 @@ final class MiningAbilitySectionController {
         int dotX = cx + cw - 18;
         int dotY = hY + 7;
         return mx >= dotX - 3 && mx <= dotX + 11 && my >= dotY - 3 && my <= dotY + 11;
-    }
-
-    private static boolean isToggleClicked(double mx, double my, int x, int y, int w, int rowH) {
-        int btnW = 34;
-        int btnH = 14;
-        int btnX = x + w - btnW - 8;
-        int btnY = y + (rowH - btnH) / 2;
-        return mx >= btnX - 4 && mx <= btnX + btnW + 4 && my >= btnY - 4 && my <= btnY + btnH + 4;
     }
 }

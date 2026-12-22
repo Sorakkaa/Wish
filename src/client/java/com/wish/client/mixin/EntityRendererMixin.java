@@ -1,10 +1,13 @@
 package com.wish.client.mixin;
 
+import com.wish.client.color.CustomPlayerManager;
 import com.wish.client.color.NameColorManager;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.ARGB;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -34,6 +37,12 @@ public class EntityRendererMixin {
             Component colored = NameColorManager.colorizeText(state.scoreText);
             if (colored != null) {
                 state.scoreText = colored;
+            }
+        }
+        if (entity instanceof Player) {
+            int badgeRgb = CustomPlayerManager.getBadgeGlowColorRgb(entity);
+            if (badgeRgb >= 0) {
+                state.outlineColor = ARGB.opaque(badgeRgb);
             }
         }
     }

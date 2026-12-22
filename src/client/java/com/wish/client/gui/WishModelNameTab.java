@@ -41,6 +41,7 @@ public final class WishModelNameTab {
 
     private String hoveredTitle = null;
     private String hoveredDesc = null;
+    private int lastInputX, lastInputY, lastInputW, lastInputH;
 
     public WishModelNameTab(String targetKey, String rawTargetDisplayName) {
         this.targetKey = targetKey != null ? targetKey : "";
@@ -58,6 +59,21 @@ public final class WishModelNameTab {
 
     public boolean isCapturingKeyboard() {
         return inputFocused;
+    }
+
+    public void focusInput() {
+        this.inputFocused = true;
+        this.allSelected = false;
+        this.cursorPos = this.nameDraft.length();
+    }
+
+    public void blurInput() {
+        this.inputFocused = false;
+        this.allSelected = false;
+    }
+
+    public int[] getInputBounds() {
+        return new int[]{lastInputX, lastInputY, lastInputW, lastInputH};
     }
 
     public String getHoveredTitle() {
@@ -90,6 +106,10 @@ public final class WishModelNameTab {
         int inW = w - 20;
         int curY = y + 8;
 
+        lastInputX = inX;
+        lastInputY = curY;
+        lastInputW = inW;
+        lastInputH = ROW_H;
         renderNameInput(g, font, inX, curY, inW, ROW_H, mx, my, colAccent);
         curY += ROW_H + 5;
 

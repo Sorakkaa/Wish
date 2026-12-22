@@ -126,13 +126,7 @@ public class NameColorManager {
             if (!ModConfig.INSTANCE.enableNameColor) {
                 return "";
             }
-            if (hasLocalCustomColorConfigured(ModConfig.INSTANCE)
-                    || customData == null
-                    || customData.color() == null
-                    || customData.color().isEmpty()) {
-                return getCurrentColorCode();
-            }
-            return customData.color();
+            return getCurrentColorCode();
         }
         if (customData != null && customData.color() != null && !customData.color().isEmpty()) {
             return customData.color();

@@ -12,10 +12,13 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.item.component.DyedItemColor;
+import net.minecraft.world.item.equipment.Equippable;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,13 +46,15 @@ public class CustomModelManager {
             t.setDaemon(true);
             return t;
         });
-    private static final Object SAVE_LOCK = new Object();
+    private static final Object SCHEDULE_LOCK = new Object();
+    private static final Object IO_LOCK = new Object();
     private static ScheduledFuture<?> pendingSaveTask = null;
 
     public static volatile boolean bypassReplacement = false;
     private static volatile boolean toolHighlightRefreshPending = false;
     private static volatile boolean hasVisualOverrides = false;
     private static volatile boolean hasNameOverrides = false;
+    private static volatile boolean hasDyeOverrides = false;
     private static final Map<String, String> overrides = new ConcurrentHashMap<>();
     private static final Map<String, String> overridesLower = new ConcurrentHashMap<>();
 
@@ -89,6 +94,16 @@ public class CustomModelManager {
     private static final Map<String, Boolean> glowOverridesLower = new ConcurrentHashMap<>();
     private static final Map<String, String> nameOverrides = new ConcurrentHashMap<>();
     private static final Map<String, String> nameOverridesLower = new ConcurrentHashMap<>();
+    private static final Map<String, String> dyeOverrides = new ConcurrentHashMap<>();
+    private static final Map<String, String> dyeOverridesLower = new ConcurrentHashMap<>();
+    private static final Map<ItemStack, ItemStack> armorDyeCache = Collections.synchronizedMap(
+        new LinkedHashMap<ItemStack, ItemStack>(64, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<ItemStack, ItemStack> eldest) {
+                return size() > 256;
+            }
+        }
+    );
     private static final Map<String, Component> compiledNameCache = Collections.synchronizedMap(
         new LinkedHashMap<String, Component>(64, 0.75f, true) {
             @Override
@@ -194,8 +209,9 @@ public class CustomModelManager {
     }
 
     private static void refreshOverrideFlags() {
-        hasVisualOverrides = !overrides.isEmpty() || !glowOverrides.isEmpty();
+        hasVisualOverrides = !overrides.isEmpty() || !glowOverrides.isEmpty() || !dyeOverrides.isEmpty();
         hasNameOverrides = !nameOverrides.isEmpty();
+        hasDyeOverrides = !dyeOverrides.isEmpty();
     }
 
     public static boolean hasActiveVisualOverrides() {
@@ -206,6 +222,38 @@ public class CustomModelManager {
         return !bypassReplacement && hasNameOverrides && ModConfig.INSTANCE.enableCustomItemModels;
     }
 
+    public static boolean hasActiveDyeOverrides() {
+        return !bypassReplacement && hasDyeOverrides && ModConfig.INSTANCE.enableCustomItemModels;
+    }
+
+    public static boolean isArmorItem(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return false;
+        }
+        Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
+        return equippable != null && equippable.slot().isArmor() && equippable.assetId().isPresent();
+    }
+
+    public static Item getLeatherArmorForSlot(EquipmentSlot slot) {
+        if (slot == null) {
+            return null;
+        }
+        return switch (slot) {
+            case HEAD -> Items.LEATHER_HELMET;
+            case CHEST -> Items.LEATHER_CHESTPLATE;
+            case LEGS -> Items.LEATHER_LEGGINGS;
+            case FEET -> Items.LEATHER_BOOTS;
+            default -> null;
+        };
+    }
+
+    public static boolean isLeatherArmorItem(Item item) {
+        return item == Items.LEATHER_HELMET
+                || item == Items.LEATHER_CHESTPLATE
+                || item == Items.LEATHER_LEGGINGS
+                || item == Items.LEATHER_BOOTS;
+    }
+
     public static synchronized void loadJson() {
         overrides.clear();
         overridesLower.clear();
@@ -213,6 +261,8 @@ public class CustomModelManager {
         glowOverridesLower.clear();
         nameOverrides.clear();
         nameOverridesLower.clear();
+        dyeOverrides.clear();
+        dyeOverridesLower.clear();
         clearCaches();
         try {
             Files.createDirectories(CONFIG_DIR);
@@ -256,6 +306,18 @@ public class CustomModelManager {
                             String sanitized = ItemNameFormatter.sanitizeInput(val.getAsString());
                             if (!sanitized.isEmpty()) {
                                 putCaseInsensitive(nameOverrides, nameOverridesLower, key, sanitized);
+                            }
+                        }
+                    }
+                }
+                JsonObject dyesObj = HttpClientUtils.getObjectOrNull(obj, "dyes");
+                if (dyesObj != null) {
+                    for (String key : dyesObj.keySet()) {
+                        JsonElement val = dyesObj.get(key);
+                        if (val != null && val.isJsonPrimitive()) {
+                            String dyeId = val.getAsString().trim();
+                            if (ArmorDyeCatalog.findById(dyeId) != null) {
+                                putCaseInsensitive(dyeOverrides, dyeOverridesLower, key, dyeId);
                             }
                         }
                     }
@@ -307,6 +369,12 @@ public class CustomModelManager {
             namesObj.addProperty(entry.getKey(), entry.getValue());
         }
         root.add("names", namesObj);
+
+        JsonObject dyesObj = new JsonObject();
+        for (Map.Entry<String, String> entry : dyeOverrides.entrySet()) {
+            dyesObj.addProperty(entry.getKey(), entry.getValue());
+        }
+        root.add("dyes", dyesObj);
         return root;
     }
 
@@ -315,10 +383,12 @@ public class CustomModelManager {
         synchronized (CustomModelManager.class) {
             jsonSnapshot = GSON.toJson(buildJsonSnapshot());
         }
-        synchronized (SAVE_LOCK) {
+        synchronized (SCHEDULE_LOCK) {
             if (pendingSaveTask != null && !pendingSaveTask.isDone()) {
                 pendingSaveTask.cancel(false);
             }
+        }
+        synchronized (IO_LOCK) {
             try {
                 WishPaths.writeStringAtomically(CONFIG_PATH, jsonSnapshot);
             } catch (Exception e) {
@@ -328,23 +398,23 @@ public class CustomModelManager {
     }
 
     public static void saveJsonAsync() {
-        final String jsonSnapshot;
-        synchronized (CustomModelManager.class) {
-            jsonSnapshot = GSON.toJson(buildJsonSnapshot());
-        }
-        synchronized (SAVE_LOCK) {
+        synchronized (SCHEDULE_LOCK) {
             if (pendingSaveTask != null && !pendingSaveTask.isDone()) {
                 pendingSaveTask.cancel(false);
             }
             pendingSaveTask = SAVE_EXECUTOR.schedule(() -> {
-                synchronized (SAVE_LOCK) {
+                final String jsonSnapshot;
+                synchronized (CustomModelManager.class) {
+                    jsonSnapshot = GSON.toJson(buildJsonSnapshot());
+                }
+                synchronized (IO_LOCK) {
                     try {
                         WishPaths.writeStringAtomically(CONFIG_PATH, jsonSnapshot);
                     } catch (Exception e) {
                         LOGGER.error("Failed to save custom item models asynchronously", e);
                     }
                 }
-            }, 50, TimeUnit.MILLISECONDS);
+            }, 350, TimeUnit.MILLISECONDS);
         }
     }
 
@@ -552,7 +622,16 @@ public class CustomModelManager {
             cached = replacementCache.get(stack);
         }
         if (cached != null) {
-            if (cached == stack || cached.getCount() == stack.getCount()) {
+            if (cached == stack) {
+                return cached;
+            }
+            if (hasDyeOverrides && isArmorItem(stack)) {
+                String cachedDyeId = resolveDyeIdForStack(stack);
+                if (cachedDyeId != null && ArmorDyeCatalog.isAnimatedDye(cachedDyeId)) {
+                    updateAnimatedDyeOnStack(cached, cachedDyeId, System.currentTimeMillis());
+                }
+            }
+            if (cached.getCount() == stack.getCount()) {
                 return cached;
             }
             ItemStack updated = cached.copy();
@@ -594,15 +673,17 @@ public class CustomModelManager {
             }
 
             if (matchedTargetKey == null) {
-                if (sbData != null && !sbData.uuid.isEmpty() && getGlowOverride(sbData.uuid) != null) {
+                if (sbData != null && !sbData.uuid.isEmpty() && (getGlowOverride(sbData.uuid) != null || getDyeOverride(sbData.uuid) != null)) {
                     matchedTargetKey = sbData.uuid;
-                } else if (sbData != null && !sbData.id.isEmpty() && getGlowOverride(sbData.id) != null) {
+                } else if (sbData != null && !sbData.id.isEmpty() && (getGlowOverride(sbData.id) != null || getDyeOverride(sbData.id) != null)) {
                     matchedTargetKey = sbData.id;
-                } else if (itemId != null && (getGlowOverride(itemId.toString()) != null || getGlowOverride(itemId.getPath()) != null)) {
+                } else if (itemId != null && (getGlowOverride(itemId.toString()) != null || getGlowOverride(itemId.getPath()) != null
+                        || getDyeOverride(itemId.toString()) != null || getDyeOverride(itemId.getPath()) != null)) {
                     matchedTargetKey = itemId.toString();
                 }
             }
 
+            String dyeId = (hasDyeOverrides && isArmorItem(stack)) ? resolveDyeIdForStack(stack) : null;
             boolean isModelReplacement = false;
             ItemStack result = null;
             if (repKey != null && !repKey.isEmpty() && !"default".equalsIgnoreCase(repKey)) {
@@ -616,6 +697,14 @@ public class CustomModelManager {
                 }
             }
 
+            if (dyeId != null) {
+                if (result == null) {
+                    result = createDyedArmorCopy(stack, dyeId, System.currentTimeMillis());
+                } else if (isLeatherArmorItem(result.getItem())) {
+                    updateAnimatedDyeOnStack(result, dyeId, System.currentTimeMillis());
+                }
+            }
+
             if (result == null && matchedTargetKey != null && getGlowOverride(matchedTargetKey) != null) {
                 result = stack.copy();
             }
@@ -625,7 +714,7 @@ public class CustomModelManager {
                 if (glow != null) {
                     result.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, glow);
                 }
-                if (!hasCustomData && isModelReplacement && noCustomDataReplacementCache.size() < 2048) {
+                if (!hasCustomData && isModelReplacement && dyeId == null && noCustomDataReplacementCache.size() < 2048) {
                     noCustomDataReplacementCache.putIfAbsent(stack.getItem(), result);
                 } else {
                     synchronized (replacementCache) {
@@ -644,6 +733,91 @@ public class CustomModelManager {
         } catch (Exception ignored) {}
 
         return stack;
+    }
+
+    public static ItemStack getArmorReplacement(ItemStack stack) {
+        if (!hasActiveDyeOverrides() || stack == null || stack.isEmpty() || !isArmorItem(stack)) {
+            return stack;
+        }
+        String dyeId = resolveDyeIdForStack(stack);
+        if (dyeId == null) {
+            return stack;
+        }
+        ItemStack cached;
+        synchronized (armorDyeCache) {
+            cached = armorDyeCache.get(stack);
+        }
+        long now = System.currentTimeMillis();
+        if (cached != null) {
+            if (ArmorDyeCatalog.isAnimatedDye(dyeId)) {
+                updateAnimatedDyeOnStack(cached, dyeId, now);
+            }
+            return cached;
+        }
+        ItemStack dyed = createDyedArmorCopy(stack, dyeId, now);
+        synchronized (armorDyeCache) {
+            armorDyeCache.put(stack, dyed);
+        }
+        return dyed;
+    }
+
+    public static ItemStack createDyedArmorCopy(ItemStack original, String dyeId, long timeMs) {
+        int rgb = ArmorDyeCatalog.resolveCurrentRgb(dyeId, timeMs);
+        if (rgb < 0) {
+            return original.copy();
+        }
+        ItemStack result;
+        if (isLeatherArmorItem(original.getItem())) {
+            result = original.copy();
+        } else {
+            Equippable eq = original.get(DataComponents.EQUIPPABLE);
+            Item leather = eq != null ? getLeatherArmorForSlot(eq.slot()) : null;
+            if (leather != null) {
+                result = new ItemStack(leather, original.getCount());
+                Boolean glint = original.get(DataComponents.ENCHANTMENT_GLINT_OVERRIDE);
+                if (glint != null) {
+                    result.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, glint);
+                } else if (original.isEnchanted()) {
+                    result.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
+                }
+            } else {
+                result = original.copy();
+            }
+        }
+        result.set(DataComponents.DYED_COLOR, new DyedItemColor(rgb));
+        return result;
+    }
+
+    private static void updateAnimatedDyeOnStack(ItemStack stack, String dyeId, long timeMs) {
+        int rgb = ArmorDyeCatalog.resolveCurrentRgb(dyeId, timeMs);
+        if (rgb < 0) {
+            return;
+        }
+        DyedItemColor existing = stack.get(DataComponents.DYED_COLOR);
+        if (existing == null || existing.rgb() != rgb) {
+            stack.set(DataComponents.DYED_COLOR, new DyedItemColor(rgb));
+        }
+    }
+
+    private static String resolveDyeIdForStack(ItemStack stack) {
+        SkyblockData sbData = extractSkyblockData(stack);
+        if (sbData != null && !sbData.uuid.isEmpty()) {
+            String val = getDyeOverride(sbData.uuid);
+            if (val != null) return val;
+            val = getDyeOverride("uuid:" + sbData.uuid);
+            if (val != null) return val;
+        }
+        if (sbData != null && !sbData.id.isEmpty()) {
+            String val = getDyeOverride(sbData.id);
+            if (val != null) return val;
+        }
+        Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        if (id != null) {
+            String val = getDyeOverride(id.toString());
+            if (val != null) return val;
+            return getDyeOverride(id.getPath());
+        }
+        return null;
     }
 
     private static <T> void putCaseInsensitive(Map<String, T> exactMap, Map<String, T> lowerMap, String key, T val) {
@@ -683,6 +857,9 @@ public class CustomModelManager {
         synchronized (replacementCache) {
             replacementCache.clear();
         }
+        synchronized (armorDyeCache) {
+            armorDyeCache.clear();
+        }
         synchronized (sbDataCache) {
             sbDataCache.clear();
         }
@@ -693,6 +870,20 @@ public class CustomModelManager {
             compiledNameCache.clear();
         }
         noCustomDataReplacementCache.clear();
+        noCustomDataNameCache.clear();
+    }
+
+    private static void clearVisualCaches() {
+        synchronized (replacementCache) {
+            replacementCache.clear();
+        }
+        synchronized (armorDyeCache) {
+            armorDyeCache.clear();
+        }
+        noCustomDataReplacementCache.clear();
+    }
+
+    private static void clearNameCaches() {
         noCustomDataNameCache.clear();
     }
 
@@ -719,9 +910,28 @@ public class CustomModelManager {
         removeCaseInsensitive(overrides, overridesLower, targetId);
         removeCaseInsensitive(glowOverrides, glowOverridesLower, targetId);
         removeCaseInsensitive(nameOverrides, nameOverridesLower, targetId);
+        removeCaseInsensitive(dyeOverrides, dyeOverridesLower, targetId);
         refreshOverrideFlags();
-        clearCaches();
+        clearVisualCaches();
+        clearNameCaches();
         requestToolHighlightRefresh();
+        saveJsonAsync();
+    }
+
+    public static String getDyeOverride(String targetKey) {
+        return getCaseInsensitive(dyeOverrides, dyeOverridesLower, targetKey);
+    }
+
+    public static synchronized void setDyeOverride(String targetKey, String dyeId) {
+        if (targetKey == null || targetKey.isEmpty()) return;
+        String trimmedKey = targetKey.trim();
+        if (dyeId == null || dyeId.isEmpty() || ArmorDyeCatalog.findById(dyeId) == null) {
+            removeCaseInsensitive(dyeOverrides, dyeOverridesLower, trimmedKey);
+        } else {
+            putCaseInsensitive(dyeOverrides, dyeOverridesLower, trimmedKey, dyeId.trim());
+        }
+        refreshOverrideFlags();
+        clearVisualCaches();
         saveJsonAsync();
     }
 
@@ -756,7 +966,7 @@ public class CustomModelManager {
             putCaseInsensitive(nameOverrides, nameOverridesLower, trimmedKey, sanitized);
         }
         refreshOverrideFlags();
-        clearCaches();
+        clearNameCaches();
         requestToolHighlightRefresh();
         saveJsonAsync();
     }
@@ -768,7 +978,9 @@ public class CustomModelManager {
         boolean hasGlow = getGlowOverride(targetKey) != null;
         String customName = getNameOverride(targetKey);
         boolean hasName = customName != null && !customName.isEmpty();
-        return hasModel || hasGlow || hasName;
+        String dye = getDyeOverride(targetKey);
+        boolean hasDye = dye != null && !dye.isEmpty();
+        return hasModel || hasGlow || hasName || hasDye;
     }
 
     public static Component getCompiledNameComponent(String rawFormattedName) {

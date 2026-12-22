@@ -866,8 +866,8 @@ public final class CosmeticSyncManager {
             color = CustomPlayerManager.sanitizeSyncedColorCode(NameColorManager.getCurrentColorCode());
             animSpeed = Double.valueOf(cfg.pseudoAnimationSpeed);
         } else {
-            color = isRepo ? null : "";
-            animSpeed = isRepo ? null : Double.valueOf(cfg.pseudoAnimationSpeed);
+            color = "";
+            animSpeed = Double.valueOf(cfg.pseudoAnimationSpeed);
         }
 
         Integer font = (cfg.pseudoFont != 0) ? Integer.valueOf(cfg.pseudoFont) : (isRepo ? null : Integer.valueOf(0));

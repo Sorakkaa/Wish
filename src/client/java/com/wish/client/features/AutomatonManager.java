@@ -769,77 +769,26 @@ public class AutomatonManager {
         });
     }
 
+    public record DropMatch(String item, int count) {}
+
     public static void onChatMessage(Component message) {
         if (!ModConfig.INSTANCE.enableMiningAutomaton || message == null) return;
 
         String mainText = message.getString();
         if (mainText == null || mainText.isEmpty()) return;
 
-        String clean = SkyblockDetector.stripColorCodes(mainText).trim();
-
-        if (!isSackNotification(clean)) {
+        String clean = SkyblockDetector.stripColorCodes(mainText).replace('\u00A0', ' ').trim();
+        if (!isRareDropNotification(clean)) {
             return;
         }
 
-        Set<String> collectedTooltips = new LinkedHashSet<>();
-        Set<HoverEvent> seenEvents = Collections.newSetFromMap(new IdentityHashMap<>());
-        collectAllHoverTexts(message, collectedTooltips, seenEvents);
-
-        boolean hadHoverDrops = false;
-        for (String tooltip : collectedTooltips) {
-            if (processSackTooltip(tooltip)) {
-                hadHoverDrops = true;
-            }
-        }
-
-        if (!hadHoverDrops) {
-            onChatMessage(clean);
-        }
-    }
-
-    private static void collectAllHoverTexts(Component comp, Set<String> results, Set<HoverEvent> seenEvents) {
-        if (comp == null) return;
-
-        net.minecraft.network.chat.Style style = comp.getStyle();
-        if (style != null && style.getHoverEvent() != null) {
-            HoverEvent hover = style.getHoverEvent();
-            if (seenEvents.add(hover)) {
-                if (hover instanceof net.minecraft.network.chat.HoverEvent.ShowText showText) {
-                    Component val = showText.value();
-                    if (val != null) {
-                        String str = val.getString();
-                        if (str != null && !str.trim().isEmpty()) {
-                            results.add(str.trim());
-                        }
-                    }
-                }
-            }
-        }
-
-        for (Component sibling : comp.getSiblings()) {
-            collectAllHoverTexts(sibling, results, seenEvents);
-        }
-    }
-
-    public static boolean processSackTooltip(String tooltip) {
-        if (tooltip == null || tooltip.isEmpty()) return false;
-
-        boolean anyMatched = false;
-        String[] lines = LINE_SPLIT_PATTERN.split(tooltip);
-        for (String line : lines) {
-            String trimmed = line.trim();
-            if (trimmed.isEmpty()) continue;
-            if (parseDropLine(trimmed)) {
-                anyMatched = true;
-            }
-        }
-        return anyMatched;
+        onChatMessage(clean);
     }
 
     public static boolean onChatMessage(String rawMessage) {
         if (!ModConfig.INSTANCE.enableMiningAutomaton || rawMessage == null) return false;
         String clean = SkyblockDetector.stripColorCodes(rawMessage).replace('\u00A0', ' ').trim();
-        if (clean.isEmpty() || !isSackNotification(clean)) return false;
+        if (clean.isEmpty() || !isRareDropNotification(clean)) return false;
 
         boolean anyMatched = false;
         String[] lines = LINE_SPLIT_PATTERN.split(clean);
@@ -853,30 +802,25 @@ public class AutomatonManager {
         return anyMatched;
     }
 
-    public static boolean isSackNotification(String rawText) {
+    public static boolean isRareDropNotification(String rawText) {
         if (rawText == null || rawText.isEmpty()) return false;
-        String lower = rawText.toLowerCase();
+        String clean = SkyblockDetector.stripColorCodes(rawText).replace('\u00A0', ' ').trim();
+        String lower = clean.toLowerCase(Locale.ROOT);
 
         if (lower.startsWith("party >") || lower.startsWith("guild >") || lower.startsWith("co-op >")
                 || lower.startsWith("from ") || lower.startsWith("to ") || lower.contains("[wish]")) {
             return false;
         }
 
-        if (lower.contains("sack") || lower.contains("sacks")) {
-            return true;
-        }
-        return false;
+        return lower.startsWith("rare drop!");
     }
 
-    public static boolean parseDropLine(String rawLine) {
-        if (rawLine == null || rawLine.isEmpty()) return false;
+    public static DropMatch parseRareDropText(String rawLine) {
+        if (!isRareDropNotification(rawLine)) return null;
         String clean = SkyblockDetector.stripColorCodes(rawLine).replace('\u00A0', ' ').trim();
-        if (clean.isEmpty()) return false;
-
         clean = MAGIC_FIND_PATTERN.matcher(clean).replaceAll("").trim();
 
         String lower = clean.toLowerCase(Locale.ROOT);
-        boolean isRareDrop = lower.contains("rare drop");
 
         for (int i = 0; i < ALL_PARTS.length; i++) {
             String item = ALL_PARTS[i];
@@ -900,14 +844,12 @@ public class AutomatonManager {
                         count = Integer.parseInt(mBefore.group(1).replace(",", ""));
                     } catch (Exception ignored) {}
                 } else {
-
                     Matcher mAnyNum = ANY_NUM_BEFORE_PATTERN.matcher(before);
                     if (mAnyNum.find()) {
                         try {
                             count = Integer.parseInt(mAnyNum.group(1).replace(",", ""));
                         } catch (Exception ignored) {}
                     } else {
-
                         String after = clean.substring(idx + matchedTarget.length()).trim();
                         Matcher mAfter = AFTER_COUNT_PATTERN.matcher(after);
                         if (mAfter.find()) {
@@ -918,63 +860,24 @@ public class AutomatonManager {
                             Matcher mAfterNum = AFTER_NUM_PATTERN.matcher(after);
                             if (mAfterNum.find()) {
                                 try {
-                                                                        count = Integer.parseInt(mAfterNum.group(1).replace(",", ""));
+                                    count = Integer.parseInt(mAfterNum.group(1).replace(",", ""));
                                 } catch (Exception ignored) {}
                             }
                         }
                     }
                 }
 
-                int dropAmount = Math.max(1, count);
-
-                long now = System.currentTimeMillis();
-                cleanExpiredClaims(now);
-
-                if (isRareDrop) {
-                    int sackClaim = recentSackClaims.getOrDefault(item, 0);
-                    if (sackClaim >= dropAmount) {
-                        recentSackClaims.put(item, sackClaim - dropAmount);
-                        return true;
-                    } else if (sackClaim > 0) {
-                        dropAmount -= sackClaim;
-                        recentSackClaims.remove(item);
-                    }
-                    recentRareDropClaims.merge(item, dropAmount, Integer::sum);
-                    recentRareDropClaimTimes.put(item, now);
-                } else {
-                    int rareClaim = recentRareDropClaims.getOrDefault(item, 0);
-                    if (rareClaim >= dropAmount) {
-                        recentRareDropClaims.put(item, rareClaim - dropAmount);
-                        return true;
-                    } else if (rareClaim > 0) {
-                        dropAmount -= rareClaim;
-                        recentRareDropClaims.remove(item);
-                    }
-                    recentSackClaims.merge(item, dropAmount, Integer::sum);
-                    recentSackClaimTimes.put(item, now);
-                }
-
-                int invClaim = recentInventoryClaims.getOrDefault(item, 0);
-                if (invClaim >= dropAmount) {
-                    recentInventoryClaims.put(item, invClaim - dropAmount);
-
-                    return true;
-                } else if (invClaim > 0) {
-                    dropAmount -= invClaim;
-                    recentInventoryClaims.remove(item);
-                }
-
-                recordDrop(item, dropAmount);
-
-                recentChatClaims.merge(item, dropAmount, Integer::sum);
-                recentChatClaimTimes.put(item, now);
-
-                Integer prevVal = lastKnownSackCounts.get(item);
-                lastKnownSackCounts.put(item, prevVal == null ? dropAmount : prevVal + dropAmount);
-                return true;
+                return new DropMatch(item, Math.max(1, count));
             }
         }
-        return false;
+        return null;
+    }
+
+    public static boolean parseDropLine(String rawLine) {
+        DropMatch match = parseRareDropText(rawLine);
+        if (match == null) return false;
+        recordDrop(match.item(), match.count());
+        return true;
     }
 
     public static void recordDrop(String partName, int count) {
@@ -993,6 +896,7 @@ public class AutomatonManager {
         }
         ModConfig.INSTANCE.automatonTotalDrops.merge(partName, count, Integer::sum);
         ModConfig.INSTANCE.save();
+        refreshHudState();
     }
 
     public static void recordKill() {
@@ -1073,11 +977,6 @@ public class AutomatonManager {
             trackedAutomatons.clear();
             HudStateContainer.updateAutomatonState(false, 0, 0, 0, 0, 0, null);
             return;
-        }
-
-        if (SkyblockDetector.isInSkyblock && (++inventoryScanTickCounter & 3) == 0) {
-            checkInventoryDrops(mc);
-            checkContainerSack(mc);
         }
 
         long now = System.currentTimeMillis();

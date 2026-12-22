@@ -79,12 +79,16 @@ public class DungeonLagTracker {
 
     public static void onClientTick() {
         if (!ModConfig.INSTANCE.enableLagTimeLost) {
-            HudStateContainer.updateLagState(false, 0, null);
+            if (!KuudraLagTracker.isInRun()) {
+                HudStateContainer.updateLagState(false, 0, null);
+            }
             return;
         }
         if (!isInRun()) {
             lastTickTime = 0;
-            HudStateContainer.updateLagState(false, 0, null);
+            if (!KuudraLagTracker.isInRun()) {
+                HudStateContainer.updateLagState(false, 0, null);
+            }
             return;
         }
 

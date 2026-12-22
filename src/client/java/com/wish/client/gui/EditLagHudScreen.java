@@ -68,6 +68,82 @@ public class EditLagHudScreen extends Screen {
         renderMiningHudBox(g, font, mx, my, ModConfig.INSTANCE.miningAbilityHudX, ModConfig.INSTANCE.miningAbilityHudY, ModConfig.INSTANCE.miningAbilityHudScale);
         renderAutoHudBox(g, font, mx, my, ModConfig.INSTANCE.automatonHudX, ModConfig.INSTANCE.automatonHudY, ModConfig.INSTANCE.automatonHudScale);
         renderBossHudBox(g, font, mx, my, ModConfig.INSTANCE.bossHudX, ModConfig.INSTANCE.bossHudY, ModConfig.INSTANCE.bossHudScale);
+        renderKuudraRadarHudBox(g, font, mx, my, ModConfig.INSTANCE.kuudraRadarHudX, ModConfig.INSTANCE.kuudraRadarHudY, ModConfig.INSTANCE.kuudraRadarHudScale);
+        renderRendDebugHudBox(g, font, mx, my, ModConfig.INSTANCE.rendDebugHudX, ModConfig.INSTANCE.rendDebugHudY, ModConfig.INSTANCE.rendDebugHudScale);
+        renderRendPullCueHudBox(g, font, mx, my, ModConfig.INSTANCE.rendPullCueScale);
+    }
+
+    private void renderRendPullCueHudBox(GuiGraphicsExtractor g, net.minecraft.client.gui.Font font, int mx, int my, float scale) {
+        if (scale <= 0.1f) scale = 1.8f;
+        int rawW = com.wish.client.features.rend.RendDebugHudOverlay.computePullCuePreviewWidth(font);
+        int rawH = com.wish.client.features.rend.RendDebugHudOverlay.computePullCuePreviewHeight(font);
+        int x = com.wish.client.features.rend.RendDebugHudOverlay.resolvePullCueX(this.width, rawW, scale);
+        int y = com.wish.client.features.rend.RendDebugHudOverlay.resolvePullCueY(this.height);
+        int boxW = (int) (rawW * scale);
+        int boxH = (int) (rawH * scale);
+
+        boolean hovering = mx >= x - 2 && mx <= x + boxW + 2 && my >= y - 2 && my <= y + boxH + 2;
+        if (hovering || draggingId == 8) {
+            int colHudGuide = 0x33AAAAAA;
+            g.fill(x, 0, x + 1, g.guiHeight(), colHudGuide);
+            g.fill(x + boxW, 0, x + boxW + 1, g.guiHeight(), colHudGuide);
+            g.fill(0, y, g.guiWidth(), y + 1, colHudGuide);
+            g.fill(0, y + boxH, g.guiWidth(), y + boxH + 1, colHudGuide);
+            g.fill(x - 2, y - 2, x + boxW + 2, y + boxH + 2, 0x44FFFFFF);
+        }
+
+        com.wish.client.features.rend.RendDebugHudOverlay.renderPullCuePreview(g, font, x, y, scale);
+
+        if (hovering || draggingId == 8) {
+            String scaleHint = String.format(java.util.Locale.US, "Pull Timer Scale: %.1fx", scale);
+            g.text(font, scaleHint, x, y + boxH + 4, 0xFFAAAAAA);
+        }
+    }
+
+    private void renderRendDebugHudBox(GuiGraphicsExtractor g, net.minecraft.client.gui.Font font, int mx, int my, int x, int y, float scale) {
+        if (scale <= 0.1f) scale = 1.0f;
+        int boxW = (int) (com.wish.client.features.rend.RendDebugHudOverlay.computePreviewWidth(font) * scale);
+        int boxH = (int) (com.wish.client.features.rend.RendDebugHudOverlay.computePreviewHeight(font) * scale);
+
+        boolean hovering = mx >= x - 2 && mx <= x + boxW + 2 && my >= y - 2 && my <= y + boxH + 2;
+        if (hovering || draggingId == 7) {
+            int colHudGuide = 0x33AAAAAA;
+            g.fill(x, 0, x + 1, g.guiHeight(), colHudGuide);
+            g.fill(x + boxW, 0, x + boxW + 1, g.guiHeight(), colHudGuide);
+            g.fill(0, y, g.guiWidth(), y + 1, colHudGuide);
+            g.fill(0, y + boxH, g.guiWidth(), y + boxH + 1, colHudGuide);
+            g.fill(x - 2, y - 2, x + boxW + 2, y + boxH + 2, 0x44FFFFFF);
+        }
+
+        com.wish.client.features.rend.RendDebugHudOverlay.renderPreview(g, font, x, y, scale);
+
+        if (hovering || draggingId == 7) {
+            String scaleHint = String.format(java.util.Locale.US, "Rend Kuudra T5 Scale: %.1fx", scale);
+            g.text(font, scaleHint, x, y + boxH + 4, 0xFFAAAAAA);
+        }
+    }
+
+    private void renderKuudraRadarHudBox(GuiGraphicsExtractor g, net.minecraft.client.gui.Font font, int mx, int my, int x, int y, float scale) {
+        if (scale <= 0.1f) scale = 1.0f;
+        int boxW = (int) (com.wish.client.features.KuudraRadarOverlay.TOTAL_W * scale);
+        int boxH = (int) (com.wish.client.features.KuudraRadarOverlay.TOTAL_H * scale);
+
+        boolean hovering = mx >= x - 2 && mx <= x + boxW + 2 && my >= y - 2 && my <= y + boxH + 2;
+        if (hovering || draggingId == 6) {
+            int colHudGuide = 0x33AAAAAA;
+            g.fill(x, 0, x + 1, g.guiHeight(), colHudGuide);
+            g.fill(x + boxW, 0, x + boxW + 1, g.guiHeight(), colHudGuide);
+            g.fill(0, y, g.guiWidth(), y + 1, colHudGuide);
+            g.fill(0, y + boxH, g.guiWidth(), y + boxH + 1, colHudGuide);
+            g.fill(x - 2, y - 2, x + boxW + 2, y + boxH + 2, 0x44FFFFFF);
+        }
+
+        com.wish.client.features.KuudraRadarOverlay.renderPreview(g, font, x, y, scale);
+
+        if (hovering || draggingId == 6) {
+            String scaleHint = String.format(java.util.Locale.US, "Scale: %.1fx", scale);
+            g.text(font, scaleHint, x, y + boxH + 4, 0xFFAAAAAA);
+        }
     }
 
     private void renderMiningHudBox(GuiGraphicsExtractor g, net.minecraft.client.gui.Font font, int mx, int my, int x, int y, float scale) {
@@ -234,6 +310,9 @@ public class EditLagHudScreen extends Screen {
                 else if (hoveredId == 2) scale = ModConfig.INSTANCE.automatonHudScale;
                 else if (hoveredId == 3) scale = ModConfig.INSTANCE.bossHudScale;
                 else if (hoveredId == 4) scale = ModConfig.INSTANCE.miningAbilityHudScale;
+                else if (hoveredId == 6) scale = ModConfig.INSTANCE.kuudraRadarHudScale;
+                else if (hoveredId == 7) scale = ModConfig.INSTANCE.rendDebugHudScale;
+                else if (hoveredId == 8) scale = ModConfig.INSTANCE.rendPullCueScale;
 
                 if (scale <= 0.1f) scale = 1.0f;
                 scale += (scrollY > 0) ? 0.1f : -0.1f;
@@ -245,6 +324,9 @@ public class EditLagHudScreen extends Screen {
                 else if (hoveredId == 2) ModConfig.INSTANCE.automatonHudScale = scale;
                 else if (hoveredId == 3) ModConfig.INSTANCE.bossHudScale = scale;
                 else if (hoveredId == 4) ModConfig.INSTANCE.miningAbilityHudScale = scale;
+                else if (hoveredId == 6) ModConfig.INSTANCE.kuudraRadarHudScale = scale;
+                else if (hoveredId == 7) ModConfig.INSTANCE.rendDebugHudScale = scale;
+                else if (hoveredId == 8) ModConfig.INSTANCE.rendPullCueScale = scale;
 
                 return true;
             }
@@ -253,6 +335,27 @@ public class EditLagHudScreen extends Screen {
     }
 
     private int getHoveredId(double mx, double my, net.minecraft.client.gui.Font font) {
+        float s8 = ModConfig.INSTANCE.rendPullCueScale; if (s8 <= 0.1f) s8 = 1.8f;
+        int rawW8 = com.wish.client.features.rend.RendDebugHudOverlay.computePullCuePreviewWidth(font);
+        int rawH8 = com.wish.client.features.rend.RendDebugHudOverlay.computePullCuePreviewHeight(font);
+        int x8 = com.wish.client.features.rend.RendDebugHudOverlay.resolvePullCueX(this.width, rawW8, s8);
+        int y8 = com.wish.client.features.rend.RendDebugHudOverlay.resolvePullCueY(this.height);
+        int cueW = (int) (rawW8 * s8);
+        int cueH = (int) (rawH8 * s8);
+        if (mx >= x8 - 2 && mx <= x8 + cueW + 2 && my >= y8 - 2 && my <= y8 + cueH + 2) return 8;
+
+        float s7 = ModConfig.INSTANCE.rendDebugHudScale; if (s7 <= 0.1f) s7 = 1.0f;
+        int x7 = ModConfig.INSTANCE.rendDebugHudX; int y7 = ModConfig.INSTANCE.rendDebugHudY;
+        int rendW = (int) (com.wish.client.features.rend.RendDebugHudOverlay.computePreviewWidth(font) * s7);
+        int rendH = (int) (com.wish.client.features.rend.RendDebugHudOverlay.computePreviewHeight(font) * s7);
+        if (mx >= x7 - 2 && mx <= x7 + rendW + 2 && my >= y7 - 2 && my <= y7 + rendH + 2) return 7;
+
+        float s6 = ModConfig.INSTANCE.kuudraRadarHudScale; if (s6 <= 0.1f) s6 = 1.0f;
+        int x6 = ModConfig.INSTANCE.kuudraRadarHudX; int y6 = ModConfig.INSTANCE.kuudraRadarHudY;
+        int radarW = (int) (com.wish.client.features.KuudraRadarOverlay.TOTAL_W * s6);
+        int radarH = (int) (com.wish.client.features.KuudraRadarOverlay.TOTAL_H * s6);
+        if (mx >= x6 - 2 && mx <= x6 + radarW + 2 && my >= y6 - 2 && my <= y6 + radarH + 2) return 6;
+
         float s3 = ModConfig.INSTANCE.bossHudScale; if (s3 <= 0.1f) s3 = 1.0f;
         int x3 = ModConfig.INSTANCE.bossHudX; int y3 = ModConfig.INSTANCE.bossHudY;
         int bossW = (int)((Math.max(font.width(HudStateContainer.BOSS_SPAWN_TITLE), font.width(MOCK_BOSS_OWNER)) + 16) * s3);
@@ -293,13 +396,21 @@ public class EditLagHudScreen extends Screen {
 
         if (hoveredId != -1) {
             draggingId = hoveredId;
-            setFocused(this);
+            setFocused(null);
             setDragging(true);
             int x = 0; int y = 0;
             if (hoveredId == 0) { x = ModConfig.INSTANCE.lagHudX; y = ModConfig.INSTANCE.lagHudY; }
             else if (hoveredId == 2) { x = ModConfig.INSTANCE.automatonHudX; y = ModConfig.INSTANCE.automatonHudY; }
             else if (hoveredId == 3) { x = ModConfig.INSTANCE.bossHudX; y = ModConfig.INSTANCE.bossHudY; }
             else if (hoveredId == 4) { x = ModConfig.INSTANCE.miningAbilityHudX; y = ModConfig.INSTANCE.miningAbilityHudY; }
+            else if (hoveredId == 6) { x = ModConfig.INSTANCE.kuudraRadarHudX; y = ModConfig.INSTANCE.kuudraRadarHudY; }
+            else if (hoveredId == 7) { x = ModConfig.INSTANCE.rendDebugHudX; y = ModConfig.INSTANCE.rendDebugHudY; }
+            else if (hoveredId == 8) {
+                float s8 = ModConfig.INSTANCE.rendPullCueScale; if (s8 <= 0.1f) s8 = 1.8f;
+                int rawW8 = com.wish.client.features.rend.RendDebugHudOverlay.computePullCuePreviewWidth(font);
+                x = com.wish.client.features.rend.RendDebugHudOverlay.resolvePullCueX(this.width, rawW8, s8);
+                y = com.wish.client.features.rend.RendDebugHudOverlay.resolvePullCueY(this.height);
+            }
             dragOffsetX = (int) (mx - x);
             dragOffsetY = (int) (my - y);
             return true;
@@ -325,6 +436,15 @@ public class EditLagHudScreen extends Screen {
             } else if (draggingId == 4) {
                 ModConfig.INSTANCE.miningAbilityHudX = (int) (mx - dragOffsetX);
                 ModConfig.INSTANCE.miningAbilityHudY = (int) (my - dragOffsetY);
+            } else if (draggingId == 6) {
+                ModConfig.INSTANCE.kuudraRadarHudX = (int) (mx - dragOffsetX);
+                ModConfig.INSTANCE.kuudraRadarHudY = (int) (my - dragOffsetY);
+            } else if (draggingId == 7) {
+                ModConfig.INSTANCE.rendDebugHudX = (int) (mx - dragOffsetX);
+                ModConfig.INSTANCE.rendDebugHudY = (int) (my - dragOffsetY);
+            } else if (draggingId == 8) {
+                ModConfig.INSTANCE.rendPullCueX = Math.max(0, (int) (mx - dragOffsetX));
+                ModConfig.INSTANCE.rendPullCueY = Math.max(0, (int) (my - dragOffsetY));
             }
             return true;
         }
