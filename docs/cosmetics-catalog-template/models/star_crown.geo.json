@@ -1,0 +1,25 @@
+{
+  "format_version": "1.12.0",
+  "minecraft:geometry": [
+    {
+      "description": {
+        "identifier": "geometry.wish_star_crown",
+        "texture_width": 32,
+        "texture_height": 32
+      },
+      "bones": [
+        {
+          "name": "crown",
+          "pivot": [0, 8, 0],
+          "cubes": [
+            { "origin": [-4.5, 8.0, -4.5], "size": [9, 1.5, 1], "uv": [0, 0] },
+            { "origin": [-4.5, 8.0, 3.5],  "size": [9, 1.5, 1], "uv": [0, 3] },
+            { "origin": [-4.5, 8.0, -3.5], "size": [1, 1.5, 7], "uv": [0, 6] },
+            { "origin": [3.5, 8.0, -3.5],  "size": [1, 1.5, 7], "uv": [0, 15] },
+            { "origin": [-1.0, 9.5, -4.5], "size": [2, 2.5, 1], "uv": [20, 0] }
+          ]
+        }
+      ]
+    }
+  ]
+}
